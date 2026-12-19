@@ -1,0 +1,109 @@
+# ==========================================
+# Node.js / npm
+# ==========================================
+node_modules/
+.npm/
+npm-debug.log*
+yarn-debug.log*
+yarn-error.log*
+pnpm-debug.log*
+
+# ==========================================
+# Google Apps Script / clasp
+# ==========================================
+.clasp.json
+.clasp.*.json
+.clasprc.json
+.clasprc.*.json
+.creds.json
+
+# ==========================================
+# Google 인증 정보 및 보안 파일
+# ==========================================
+credentials*.json
+client_secret*.json
+service-account*.json
+service_account*.json
+token.json
+tokens/
+secrets/
+*.pem
+*.key
+*.p12
+
+# ==========================================
+# 환경 변수 및 로컬 설정
+# ==========================================
+.env
+.env.*
+!.env.example
+settings.yaml
+settings.local.json
+config.local.json
+
+# ==========================================
+# VS Code
+# ==========================================
+.vscode/
+*.code-workspace
+.history/
+
+# ==========================================
+# IntelliJ IDEA
+# ==========================================
+.idea/
+*.iml
+*.iws
+*.ipr
+
+# ==========================================
+# Windows
+# ==========================================
+Thumbs.db
+Thumbs.db:encryptable
+ehthumbs.db
+ehthumbs_vista.db
+[Dd]esktop.ini
+$RECYCLE.BIN/
+*.lnk
+*.stackdump
+
+# ==========================================
+# macOS
+# ==========================================
+.DS_Store
+.AppleDouble
+.LSOverride
+._*
+.Spotlight-V100
+.Trashes
+.fseventsd
+
+# ==========================================
+# 빌드 및 테스트 결과
+# ==========================================
+dist/
+build/
+coverage/
+.cache/
+tmp/
+temp/
+
+# ==========================================
+# 로그 파일
+# ==========================================
+logs/
+*.log
+
+# ==========================================
+# 실제 후보자 데이터 및 개인정보
+# ==========================================
+data/
+private/
+exports/
+downloads/
+backups/
+*.csv
+*.xlsx
+*.xls
+*.tsv
