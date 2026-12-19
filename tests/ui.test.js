@@ -115,11 +115,11 @@ test('수단 변경 시 시간과 직접 쓴 요청 내용을 유지하고 늦�
   assert.equal(el('memo').value,'12:01 통화, 재연락 요청 시간 : 내일 오전');
 });
 
-test('한국 날짜 기본값과 같은 날의 수동 선택만 복원', t => {
+test('새로고침하면 같은 날에 선택한 과거 날짜도 한국 기준 오늘로 초기화', t => {
   assert.equal(page(t).el('date').value, '2026-12-20');
   assert.equal(page(t,{date:'2026-12-01'}).el('date').value, '2026-12-20');
   assert.equal(page(t,{date:'2026-12-01', dateDay:'2026-12-19'}).el('date').value, '2026-12-20');
-  assert.equal(page(t,{date:'2026-12-01', dateDay:'2026-12-20'}).el('date').value, '2026-12-01');
+  assert.equal(page(t,{date:'2026-12-01', dateDay:'2026-12-20'}).el('date').value, '2026-12-20');
 });
 
 test('한국 자정을 넘긴 탭은 오늘 날짜로 변경하고 담당자를 유지', t => {
