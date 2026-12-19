@@ -1,0 +1,108 @@
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const { JSDOM } = require('jsdom');
+const fs = require('node:fs');
+const vm = require('node:vm');
+
+const read = name => fs.readFileSync('src/' + name, 'utf8');
+const server = vm.createContext({});
+for (const file of fs.readdirSync('src').filter(f => f.endsWith('.gs'))) {
+  vm.runInContext(read(file), server);
+}
+const html = read('Index.html').replace(/<\?!= include_\('(\w+)'\); \?>/g, (_, name) => read(name + '.html'));
+
+// 실제 구글 계정 없이 브라우저와 서버 사이의 지연 및 실패를 재현한다.
+function page(t) {
+  const times = [], sent = [];
+  const runner = {
+    withSuccessHandler(ok) { this.ok = ok; return this; },
+    withFailureHandler(fail) { this.fail = fail; return this; },
+    getFormOptions() {
+      this.ok({mode:'WRITE', today:'2026-12-20', fields:server.getCandidateOptions_(),
+        callFields:server.callOptions_()});
+    },
+    getCallTime() { times.push({ok:this.ok, fail:this.fail}); },
+    submitCandidate(input, mode, id) { sent.push({input,mode,id,ok:this.ok,fail:this.fail}); }
+  };
+  const {window:w} = new JSDOM(html, {url:'https://example.org',runScripts:'dangerously',
+    beforeParse(window) { window.google = {script:{run:runner}}; }});
+  t.after(() => w.close());
+  const el = id => w.document.getElementById(id);
+  const choose = (name,value) => w.document.querySelector('input[name="'+name+'"][value="'+value+'"]').click();
+  const type = (id,value) => {
+    el(id).value = value;
+    el(id).dispatchEvent(new w.Event('input',{bubbles:true}));
+  };
+  type('candidate-id','01234567');
+  type('owner','가상');
+  type('date','2026-12-18');
+  choose('channel','유선');
+  return {el,choose,type,times,sent};
+}
+
+test('등록 잠금, 응답 유실 시 동일 ID 재시도, 새 후보자 정보 초기화', async t => {
+  const {el,choose,type,sent} = page(t);
+  choose('outcome','매칭 희망');
+  type('conditions','첫 후보자만');
+  choose('consent','Y');
+  el('submit').click();
+  assert.ok(el('candidate-id').matches(':disabled'));
+  assert.ok(el('owner').matches(':disabled'));
+  el('submit').click();
+  assert.equal(sent.length,1);
+  sent[0].fail();
+  assert.equal(el('discard').hidden,false);
+  el('submit').click();
+  assert.match(sent[0].id,/^[a-f0-9]{32}$/);
+  assert.equal(sent[0].id,sent[1].id);
+  assert.deepEqual(sent[0].input,sent[1].input);
+  sent[1].ok({status:'created',replayed:true,callRow:851,row:86});
+  await Promise.resolve();
+  assert.equal(el('owner').value,'가상');
+  assert.equal(el('date').value,'2026-12-18');
+  assert.equal(el('conditions').value,'');
+  assert.equal(el('candidate-id').value,'');
+  assert.equal(el('registration').elements.namedItem('consent').value,'');
+  type('candidate-id','01234567');
+  choose('channel','유선');
+  choose('contact','연결');
+  choose('outcome','보류');
+  el('submit').click();
+  assert.notEqual(sent[2].id,sent[0].id);
+  assert.equal(sent[2].input.consent,undefined);
+});
+
+test('수기 변경된 메모와 문자 체크는 해당 결과에서만 보존', t => {
+  const {el,choose,type,times} = page(t);
+  choose('outcome','재컨택');
+  times.shift().ok('12:01');
+  type('memo','12:05 통화, 재연락 요청 시간 : 내일 오전');
+  choose('contact','부재');
+  times.shift().ok('12:07');
+  el('sms').click();
+  assert.equal(el('memo').value,'12:07 부재, 문자 남김');
+  choose('outcome','보류');
+  assert.equal(el('memo').value,'');
+  choose('outcome','거절');
+  type('memo','거절 사유');
+  choose('outcome','재컨택');
+  assert.equal(el('memo').value,'12:05 통화, 재연락 요청 시간 : 내일 오전');
+  choose('contact','부재');
+  assert.equal(el('memo').value,'12:07 부재, 문자 남김');
+  assert.equal(el('sms').checked,true);
+});
+
+test('수단 변경 시 시간과 직접 쓴 요청 내용을 유지하고 늦은 응답 무시', t => {
+  const {el,choose,type,times} = page(t);
+  choose('contact','부재');
+  choose('contact','연락');
+  choose('channel','카톡');
+  type('memo','내일 오전');
+  times[1].ok('12:01');
+  times[0].ok('12:02');
+  assert.equal(el('memo').value,'12:01 카톡, 재연락 요청 시간 : 내일 오전');
+  choose('channel','문자');
+  assert.equal(el('memo').value,'12:01 문자, 재연락 요청 시간 : 내일 오전');
+  choose('channel','유선');
+  assert.equal(el('memo').value,'12:01 통화, 재연락 요청 시간 : 내일 오전');
+});

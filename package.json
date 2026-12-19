@@ -19,6 +19,7 @@
   "homepage": "https://github.com/LaeHee99/call-sheet-half-automation-google-app-script-ver#readme",
   "private": true,
   "devDependencies": {
-    "@google/clasp": "^3.4.1"
+    "@google/clasp": "^3.4.1",
+    "jsdom": "^26.1.0"
   }
 }
