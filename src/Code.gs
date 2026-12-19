@@ -31,3 +31,15 @@ function include_(filename) {
     .createHtmlOutputFromFile(filename)
     .getContent();
 }
+
+/**
+ * 프론트엔드에 상담 입력 항목을 제공한다.
+ *
+ * 추후 사용자 접근 권한 검증을 적용할 예정이다.
+ *
+ * @return {Array<Object>} 상담 항목 및 선택지 목록
+ */
+function getFormOptions() {
+
+  return getCandidateOptions_();
+}
