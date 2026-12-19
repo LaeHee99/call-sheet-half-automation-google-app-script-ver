@@ -4,118 +4,234 @@
 <head>
   <base target="_top">
   <meta charset="UTF-8">
+
+  <!-- 공통 CSS 불러오기 -->
+  <?!= include_('Style'); ?>
 </head>
 
 <body>
 
-  <h1>고관여 후보자 상담 등록</h1>
+  <main class="workspace">
 
-  <p>후보자 ID를 입력해 주세요.</p>
+    <!-- 상단 헤더 -->
+    <header class="page-header">
 
-  <!-- 후보자 ID 입력 영역 -->
-  <label for="candidateId">후보자 ID</label>
+      <div>
+        <h1>1차 상담 등록</h1>
+        <p>고관여후보자 명부</p>
+      </div>
 
-  <input
-    type="text"
-    id="candidateId"
-    placeholder="전화번호 뒤 8자리"
-    maxlength="8"
-    inputmode="numeric"
-    autocomplete="off"
-  >
+      <div class="connection">
+        <span class="badge" id="mode">개발 모드</span>
+      </div>
 
-  <!-- 서버 통신 테스트 버튼 -->
-  <button
-    type="button"
-    id="testButton"
-    onclick="handleTest()"
-  >
-    테스트
-  </button>
-
-  <!-- 서버 응답 결과 출력 영역 -->
-  <p id="result" role="status"></p>
+    </header>
 
 
-  <script>
+    <!-- 상담 등록 폼 -->
+    <form id="registration">
 
-    /**
-     * 테스트 버튼을 클릭했을 때 실행되는 함수
-     */
-    function handleTest() {
+      <!-- 후보자 기본 정보 -->
+      <section class="panel" aria-labelledby="candidate-heading">
 
-      // 후보자 ID 입력값을 가져온다.
-      const candidateId =
-        document.getElementById('candidateId').value.trim();
+        <h2 id="candidate-heading">후보자</h2>
 
-      // 결과 출력 영역과 버튼을 가져온다.
-      const result = document.getElementById('result');
-      const button = document.getElementById('testButton');
+        <div class="form-grid">
 
-      // 서버 응답을 기다리는 동안 중복 클릭을 방지한다.
-      button.disabled = true;
+          <!-- 후보자 ID -->
+          <div class="id-group">
 
-      result.textContent = '서버 통신 중입니다.';
+            <label for="candidate-id">
+              후보자 ID
+              <span class="required">필수</span>
+            </label>
 
-      // Apps Script 서버의 testCandidate 함수를 호출한다.
-      google.script.run
-        .withSuccessHandler(handleSuccess)
-        .withFailureHandler(handleFailure)
-        .testCandidate(candidateId);
-    }
+            <input
+              id="candidate-id"
+              name="candidateId"
+              type="text"
+              inputmode="numeric"
+              maxlength="8"
+              pattern="[0-9]{8}"
+              autocomplete="off"
+              spellcheck="false"
+              placeholder="전화번호 뒤 8자리"
+              required
+            >
 
+            <p class="field-error" data-error="candidateId"></p>
 
-    /**
-     * 서버 함수가 정상적으로 응답했을 때 실행된다.
-     *
-     * @param {Object} response 서버에서 반환한 응답 객체
-     */
-    function handleSuccess(response) {
-
-      const result = document.getElementById('result');
-      const button = document.getElementById('testButton');
-
-      // 다시 버튼을 클릭할 수 있도록 활성화한다.
-      button.disabled = false;
-
-      // 서버에서 반환한 검증 결과를 확인한다.
-      if (response.success) {
-
-        result.style.color = 'green';
-
-        result.textContent =
-          response.message + ' 후보자 ID: ' + response.candidateId;
-
-      } else {
-
-        result.style.color = 'red';
-
-        result.textContent = response.message;
-      }
-    }
+          </div>
 
 
-    /**
-     * 서버 함수 실행 중 오류가 발생했을 때 실행된다.
-     *
-     * @param {Error} error 서버 오류 정보
-     */
-    function handleFailure(error) {
+          <!-- 콜 담당자 -->
+          <div>
 
-      const result = document.getElementById('result');
-      const button = document.getElementById('testButton');
+            <label for="owner">
+              콜 담당자
+              <span class="required">필수</span>
+            </label>
 
-      button.disabled = false;
+            <input
+              id="owner"
+              name="owner"
+              type="text"
+              maxlength="50"
+              autocomplete="off"
+              list="owner-suggestions"
+              required
+            >
 
-      result.style.color = 'red';
+            <datalist id="owner-suggestions"></datalist>
 
-      result.textContent = '서버 통신 중 오류가 발생했습니다.';
+            <p class="field-error" data-error="owner"></p>
 
-      // 개발자 도구에서 오류 내용을 확인한다.
-      console.error(error);
-    }
+          </div>
 
-  </script>
+        </div>
+
+      </section>
+
+
+      <!-- 상담 내용 -->
+      <section class="panel" aria-labelledby="choices-heading">
+
+        <h2 id="choices-heading">상담 내용</h2>
+
+        <div class="form-grid">
+
+          <!-- 희망 월수입 -->
+          <div
+            class="script-full-width"
+            data-choice-field="earnings">
+          </div>
+
+          <!-- 활동 가능 시간 -->
+          <div data-choice-field="hours"></div>
+
+          <!-- 본업 여부 -->
+          <div data-choice-field="employment"></div>
+
+          <!-- 활동 시작 시점 -->
+          <div data-choice-field="start"></div>
+
+          <!-- 보험 경력 -->
+          <div data-choice-field="experience"></div>
+
+          <!-- 자격증 -->
+          <div data-choice-field="license"></div>
+
+          <!-- 현직 설계사 여부 -->
+          <div data-choice-field="currentAgent"></div>
+
+
+          <!-- 희망 조건 -->
+          <div>
+
+            <label for="conditions">희망 조건</label>
+
+            <textarea
+              id="conditions"
+              name="conditions"
+              maxlength="100"
+              rows="3"
+              placeholder="예: 재택 위주, 본사 방문 월 1회 이내"
+            ></textarea>
+
+            <p class="field-error" data-error="conditions"></p>
+
+          </div>
+
+
+          <!-- 고려 사항 -->
+          <div data-choice-field="considerations"></div>
+
+          <!-- 이동 가능 지역 -->
+          <div data-choice-field="area"></div>
+
+          <!-- 미팅 가능 시간 -->
+          <div data-choice-field="meeting"></div>
+
+          <!-- 연락 가능 시간 -->
+          <div data-choice-field="phone"></div>
+
+
+          <!-- GA 매칭 세부 시점 -->
+          <div>
+
+            <label for="call-matching">
+              GA 매칭 세부 시점
+            </label>
+
+            <input
+              id="call-matching"
+              type="text"
+              maxlength="160"
+              placeholder="예: 시험 끝나고 가능"
+            >
+
+          </div>
+
+        </div>
+
+      </section>
+
+
+      <!-- 상담 등록 영역 -->
+      <section class="actions" aria-label="등록">
+
+        <!-- 정보 전달 동의 -->
+        <div data-choice-field="consent"></div>
+
+        <!-- 시트 연동 구현 전까지 비활성화 -->
+        <button id="submit" type="submit" disabled>
+          1차 상담 등록
+        </button>
+
+        <p id="result" role="status" aria-live="polite"></p>
+
+      </section>
+
+    </form>
+
+
+    <!-- 후보자 콜 통화 기록 -->
+    <section class="panel call-record"
+             aria-labelledby="record-heading">
+
+      <div class="record-header">
+
+        <div>
+          <h2 id="record-heading">후보자 콜 통화 기록</h2>
+
+          <p id="record-state">
+            입력한 내용으로 통화 기록을 만듭니다.
+          </p>
+        </div>
+
+        <button id="copy-record" type="button" disabled>
+          통화 기록 복사
+        </button>
+
+      </div>
+
+      <textarea
+        id="record-text"
+        rows="11"
+        aria-labelledby="record-heading"
+        readonly
+      ></textarea>
+
+      <p id="copy-result" role="status"></p>
+
+    </section>
+
+  </main>
+
+
+  <!-- JavaScript 파일 불러오기 -->
+  <?!= include_('CallRecord'); ?>
+  <?!= include_('Script'); ?>
 
 </body>
 

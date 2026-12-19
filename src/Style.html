@@ -1,0 +1,88 @@
+<style>
+    :root {
+  font-family: "Malgun Gothic", "Apple SD Gothic Neo", system-ui, sans-serif;
+  color: #182822;
+  background: #f2f4ef;
+  font-size: 16px;
+  line-height: 1.55;
+  --paper: #fff;
+  --ink: #182822;
+  --muted: #4b5e56;
+  --line: #d3dbd1;
+  --brand: #165a46;
+  --brand-deep: #0d4435;
+  --brand-soft: #e6f2ea;
+  --error: #a12620;
+}
+* { box-sizing: border-box; }
+body { margin: 0; }
+h1, h2, p { margin: 0; }
+button, input, textarea { font: inherit; }
+.workspace { width: min(100% - 2.5rem, 62rem); margin: 2.7rem auto; }
+.page-header { display: flex; align-items: end; justify-content: space-between; gap: 1rem; margin-bottom: 1.6rem; }
+.page-header h1 { font-size: clamp(1.8rem, 4vw, 2.6rem); line-height: 1.15; letter-spacing: -.06em; }
+.page-header p { color: var(--muted); margin-top: .45rem; }
+.connection { display: flex; align-items: center; flex-wrap: wrap; justify-content: end; gap: .5rem; }
+.connection a { color: var(--brand-deep); font-size: .88rem; text-underline-offset: .2em; }
+.badge { padding: .35rem .7rem; border-radius: 100px; background: var(--brand-soft); color: var(--brand-deep); font-size: .8rem; white-space: nowrap; }
+form { display: grid; gap: 1rem; }
+.panel { background: var(--paper); border: 1px solid var(--line); border-radius: .85rem; padding: 1.4rem; }
+.script-full-width { grid-column: 1 / -1; }
+.panel h2 { font-size: 1.1rem; margin-bottom: .95rem; }
+.form-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 1rem 1.65rem; }
+fieldset { border: 0; padding: 0; margin: 0; min-inline-size: 0; }
+legend, label[for] { color: var(--ink); font-size: .95rem; font-weight: 650; }
+legend { padding: 0; }
+.required { color: var(--brand); margin-inline-start: .3rem; font-size: .72rem; font-weight: 650; }
+input[type=text], textarea {
+  width: 100%; display: block; margin-top: .4rem; padding: .6rem .75rem; color: var(--ink);
+  background: #fafbf8; border: 1px solid var(--line); border-radius: .5rem;
+}
+.id-group input { font-variant-numeric: tabular-nums; max-width: 20rem; }
+textarea { min-height: 5.3rem; resize: vertical; }
+.chips { display: flex; flex-wrap: wrap; gap: .4rem; margin-top: .42rem; }
+.chip { position: relative; display: inline-flex; }
+.chip input { position: absolute; inline-size: 1px; block-size: 1px; opacity: 0; }
+.chip span {
+  min-height: 2.42rem; display: flex; align-items: center; padding: .42rem .68rem; border: 1px solid var(--line);
+  border-radius: .48rem; color: var(--muted); background: var(--paper); font-size: .88rem; cursor: pointer;
+}
+.chip input:checked + span { color: var(--brand-deep); background: var(--brand-soft); border-color: var(--brand); font-weight: 650; }
+.chip:hover span { border-color: var(--brand); }
+.chip input:focus-visible + span, :is(button, textarea, input[type=text], a):focus-visible {
+  outline: 3px solid var(--brand); outline-offset: 2px;
+}
+.actions {
+  min-width: 0; padding: .95rem 1.4rem 1.15rem; border-top: 1px solid var(--line);
+  display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: end; gap: .6rem 1rem;
+}
+button {
+  padding: .65rem 1.1rem; background: var(--brand); color: #fff; font-weight: 650; border: 0;
+  border-radius: .55rem; min-height: 2.65rem; cursor: pointer;
+}
+.connection .text-button { background: transparent; color: var(--muted); font-size: .86rem; padding: .3rem; }
+.connection .text-button:hover { background: var(--brand-soft); }
+button:hover:not(:disabled) { background: var(--brand-deep); }
+button:disabled { cursor: default; opacity: .58; }
+.field-error, #result { font-size: .86rem; overflow-wrap: anywhere; }
+.field-error:not(:empty) { margin-top: .3rem; color: var(--error); }
+#result { grid-column: 1 / -1; color: var(--brand-deep); }
+#result[data-kind=error] { color: var(--error); }
+#result:empty { display: none; }
+[aria-invalid=true] { border-color: var(--error) !important; }
+@media (max-width: 39rem) {
+  .workspace { width: min(100% - 1.4rem, 62rem); margin-top: 1.5rem; }
+  .panel { padding: 1rem; }
+  .form-grid { grid-template-columns: 1fr; }
+  .actions { padding-inline: .3rem; }
+  .chip span { min-height: 2.75rem; }
+}
+
+.call-record { margin-top: 1rem; }
+.record-header { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: .55rem; }
+.record-header h2 { margin-bottom: .2rem; }
+#record-state, #copy-result { font-size: .86rem; color: var(--muted); }
+#record-text { margin-top: .75rem; }
+#copy-result:not(:empty) { margin-top: .4rem; }
+
+</style>
