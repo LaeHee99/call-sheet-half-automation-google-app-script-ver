@@ -47,7 +47,7 @@ function include_(filename) {
 function getFormOptions() {
 
   return { mode: requireAccess_(), fields: getCandidateOptions_(), callFields: callOptions_(),
-    today: Utilities.formatDate(new Date(), 'Asia/Seoul', 'yyyy-MM-dd') };
+    serverTime: Date.now() };
 }
 
 /**

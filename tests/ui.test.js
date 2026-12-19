@@ -12,20 +12,25 @@ for (const file of fs.readdirSync('src').filter(f => f.endsWith('.gs'))) {
 const html = read('Index.html').replace(/<\?!= include_\('(\w+)'\); \?>/g, (_, name) => read(name + '.html'));
 
 // 실제 구글 계정 없이 브라우저와 서버 사이의 지연 및 실패를 재현한다.
-function page(t) {
+function page(t, previous = {}) {
+  let elapsed = 0;
   const times = [], sent = [];
   const runner = {
     withSuccessHandler(ok) { this.ok = ok; return this; },
     withFailureHandler(fail) { this.fail = fail; return this; },
     getFormOptions() {
-      this.ok({mode:'WRITE', today:'2026-12-20', fields:server.getCandidateOptions_(),
+      this.ok({mode:'WRITE', serverTime:Date.parse('2026-12-20T14:59:59Z'), fields:server.getCandidateOptions_(),
         callFields:server.callOptions_()});
     },
     getCallTime() { times.push({ok:this.ok, fail:this.fail}); },
     submitCandidate(input, mode, id) { sent.push({input,mode,id,ok:this.ok,fail:this.fail}); }
   };
   const {window:w} = new JSDOM(html, {url:'https://example.org',runScripts:'dangerously',
-    beforeParse(window) { window.google = {script:{run:runner}}; }});
+    beforeParse(window) {
+      window.google = {script:{run:runner}};
+      window.Date.now = () => 1000 + elapsed;
+      for (const [name,value] of Object.entries(previous)) window.sessionStorage.setItem('callSheet.'+name,value);
+    }});
   t.after(() => w.close());
   const el = id => w.document.getElementById(id);
   const choose = (name,value) => w.document.querySelector('input[name="'+name+'"][value="'+value+'"]').click();
@@ -35,13 +40,16 @@ function page(t) {
   };
   type('candidate-id','01234567');
   type('owner','가상');
-  type('date','2026-12-18');
   choose('channel','유선');
-  return {el,choose,type,times,sent};
+  return {el,choose,type,times,sent, nextDay() {
+    elapsed += 1000;
+    w.dispatchEvent(new w.Event('focus'));
+  }};
 }
 
 test('등록 잠금, 응답 유실 시 동일 ID 재시도, 새 후보자 정보 초기화', async t => {
   const {el,choose,type,sent} = page(t);
+  type('date','2026-12-18');
   choose('outcome','매칭 희망');
   type('conditions','첫 후보자만');
   choose('consent','Y');
@@ -105,4 +113,36 @@ test('수단 변경 시 시간과 직접 쓴 요청 내용을 유지하고 늦�
   assert.equal(el('memo').value,'12:01 문자, 재연락 요청 시간 : 내일 오전');
   choose('channel','유선');
   assert.equal(el('memo').value,'12:01 통화, 재연락 요청 시간 : 내일 오전');
+});
+
+test('한국 날짜 기본값과 같은 날의 수동 선택만 복원', t => {
+  assert.equal(page(t).el('date').value, '2026-12-20');
+  assert.equal(page(t,{date:'2026-12-01'}).el('date').value, '2026-12-20');
+  assert.equal(page(t,{date:'2026-12-01', dateDay:'2026-12-19'}).el('date').value, '2026-12-20');
+  assert.equal(page(t,{date:'2026-12-01', dateDay:'2026-12-20'}).el('date').value, '2026-12-01');
+});
+
+test('한국 자정을 넘긴 탭은 오늘 날짜로 변경하고 담당자를 유지', t => {
+  const {el,type,nextDay,choose,sent} = page(t);
+  type('date','2026-12-18');
+  nextDay();
+  assert.equal(el('date').value,'2026-12-21');
+  assert.equal(el('owner').value,'가상');
+  choose('contact','연결');
+  choose('outcome','보류');
+  el('submit').click();
+  assert.equal(sent[0].input.date,'2026-12-21');
+});
+
+test('자정에 등록 중이면 재시도는 원래 날짜를 쓰고 다음 콜부터 오늘 날짜를 쓴다', t => {
+  const {el,nextDay,choose,sent} = page(t);
+  choose('contact','연결');
+  choose('outcome','보류');
+  el('submit').click();
+  nextDay();
+  sent[0].fail();
+  el('submit').click();
+  assert.equal(sent[1].input.date,'2026-12-20');
+  sent[1].ok({status:'created',callRow:6});
+  assert.equal(el('date').value,'2026-12-21');
 });

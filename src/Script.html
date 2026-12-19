@@ -36,7 +36,7 @@
    */
   function renderForm(options) {
     const fields = options.callFields.concat(options.fields);
-    keepSessionField('date', options.today);
+    setupCallDate(options.serverTime);
     entry.disabled = false;
     registrationMode = options.mode;
     for (const field of fields) {
@@ -258,6 +258,7 @@
   function setSubmitting(busy) {
     sending = busy;
     entry.disabled = busy || Boolean(pending);
+    if (!entry.disabled) refreshCallDate();
     discard.hidden = busy || !pending;
     updateButton();
   }
@@ -320,6 +321,7 @@
   form.addEventListener('submit', event => {
     event.preventDefault();
     if (submitButton.disabled) return;
+    refreshCallDate();
     // 응답을 받지 못한 경우에는 잠근 원본과 요청 ID를 그대로 재전송한다.
     const input = pending ? pending.input : Object.fromEntries(new FormData(form));
     if (registrationMode === 'WRITE' && !pending) {
@@ -382,7 +384,47 @@
     byId('candidate-id').focus();
   });
 
-  // 날짜와 담당자만 탭 세션에 유지하고 후보자 정보는 저장하지 않는다.
+  // 서버 시각에 경과 시간만 더한다. PC의 시간대와 무관하게 한국 자정에 갱신한다.
+  let refreshCallDate = () => {};
+  function setupCallDate(serverTime) {
+    const control = field('date');
+    const offset = serverTime - Date.now();
+    const korea = 9 * 60 * 60 * 1000;
+    const dayMs = 24 * 60 * 60 * 1000;
+    let day = '';
+    let timer;
+    refreshCallDate = () => {
+      if (pending || sending) return; // 처리 중인 기록과 재시도 원본은 변경하지 않는다.
+      const now = Date.now() + offset + korea;
+      const today = new Date(now).toISOString().slice(0, 10);
+      if (today !== day) {
+        day = today;
+        let selected = today;
+        try {
+          if (sessionStorage.getItem('callSheet.dateDay') === today) {
+            selected = sessionStorage.getItem('callSheet.date') || today;
+          }
+        } catch {}
+        control.value = control.defaultValue = selected;
+        clearMapping();
+      }
+      clearTimeout(timer);
+      timer = setTimeout(refreshCallDate, dayMs - (now % dayMs));
+    };
+    control.addEventListener('input', () => {
+      control.defaultValue = control.value;
+      try {
+        sessionStorage.setItem('callSheet.date', control.value);
+        sessionStorage.setItem('callSheet.dateDay', day);
+      } catch {}
+    });
+    // 절전이나 백그라운드 탭에서 자정 타이머가 지연된 경우를 처리한다.
+    document.addEventListener('visibilitychange', refreshCallDate);
+    window.addEventListener('focus', refreshCallDate);
+    refreshCallDate();
+  }
+
+  // 담당자는 날짜가 바뀌어도 같은 탭에서 유지한다.
   function keepSessionField(name, initial) {
     const control = field(name);
     const key = 'callSheet.' + name;
