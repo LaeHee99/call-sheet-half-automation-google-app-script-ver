@@ -17,8 +17,8 @@
     <header class="page-header">
 
       <div>
-        <h1>1차 상담 등록</h1>
-        <p>고관여후보자 명부</p>
+        <h1>후보자 콜 등록</h1>
+        <p>연락 결과에 따라 필요한 항목만 표시됩니다.</p>
       </div>
 
       <div class="connection">
@@ -48,12 +48,13 @@
     <!-- 상담 등록 폼 -->
     <form id="registration">
 
+      <fieldset id="entry-fields" disabled>
       <!-- 후보자 기본 정보 -->
       <section class="panel" aria-labelledby="candidate-heading">
 
         <h2 id="candidate-heading">후보자</h2>
 
-        <div class="form-grid">
+        <div class="form-grid identity">
 
           <!-- 후보자 ID -->
           <div class="id-group">
@@ -80,6 +81,12 @@
 
           </div>
 
+
+          <div>
+            <label for="date">연락 일시 <span class="required">필수</span></label>
+            <input id="date" type="date" name="date" required>
+            <p class="field-error" data-error="date"></p>
+          </div>
 
           <!-- 콜 담당자 -->
           <div>
@@ -110,10 +117,31 @@
       </section>
 
 
-      <!-- 상담 내용 -->
-      <section class="panel" aria-labelledby="choices-heading">
+      <section class="panel" aria-labelledby="contact-heading">
+        <h2 id="contact-heading">연락 내용</h2>
+        <div class="call-fields">
+          <div data-choice-field="channel"></div>
+          <div data-choice-field="contact"></div>
+          <div data-choice-field="outcome"></div>
+          <fieldset id="notes">
+            <label for="memo">메모</label>
+            <label id="sms-line" hidden><input type="checkbox" id="sms"> 문자 발송 완료</label>
+            <p id="clock" role="status"></p>
+            <button id="retry" type="button" hidden>서버 시간 다시 받기</button>
+            <textarea id="memo" name="memo" maxlength="2000" rows="3"></textarea>
+            <p class="field-error" data-error="memo"></p>
+          </fieldset>
+          <fieldset id="refusal" class="call-fields" hidden disabled>
+            <div data-choice-field="scope"></div>
+            <div data-choice-field="reason"></div>
+          </fieldset>
+        </div>
+      </section>
 
-        <h2 id="choices-heading">상담 내용</h2>
+      <!-- 숨긴 입력들은 검증과 FormData 양쪽에서 제외한다. -->
+      <fieldset class="panel" id="matching" aria-labelledby="choices-heading" hidden disabled>
+
+        <h2 id="choices-heading">고관여 후보자 상담 내용</h2>
 
         <div class="form-grid">
 
@@ -181,7 +209,7 @@
             </label>
 
             <input
-              id="call-matching"
+              id="call-matching" name="matching"
               type="text"
               maxlength="160"
               placeholder="예: 시험 끝나고 가능"
@@ -191,20 +219,21 @@
 
         </div>
 
-      </section>
-
-
-      <!-- 상담 등록 영역 -->
-      <section class="actions" aria-label="등록">
-
-        <!-- 정보 전달 동의 -->
         <div data-choice-field="consent"></div>
+        <h2 id="record-heading">통화 기록 · 콜기록 H열</h2>
+        <textarea id="record-text" rows="11" aria-labelledby="record-heading" readonly></textarea>
+      </fieldset>
 
+      </fieldset>
+
+      <section class="actions" aria-label="등록">
+        <span id="destination">후보자콜기록</span>
         <!-- 서버 모드를 확인할 때까지 비활성화 -->
         <button id="submit" type="submit" disabled>
           불러오는 중
         </button>
 
+        <button type="button" id="discard" hidden>입력 지우고 새로 시작</button>
         <p id="result" role="status" aria-live="polite"></p>
 
       </section>
@@ -216,37 +245,6 @@
       </section>
     </form>
 
-
-    <!-- 후보자 콜 통화 기록 -->
-    <section class="panel call-record"
-             aria-labelledby="record-heading">
-
-      <div class="record-header">
-
-        <div>
-          <h2 id="record-heading">후보자 콜 통화 기록</h2>
-
-          <p id="record-state">
-            입력한 내용으로 통화 기록을 만듭니다.
-          </p>
-        </div>
-
-        <button id="copy-record" type="button" disabled>
-          통화 기록 복사
-        </button>
-
-      </div>
-
-      <textarea
-        id="record-text"
-        rows="11"
-        aria-labelledby="record-heading"
-        readonly
-      ></textarea>
-
-      <p id="copy-result" role="status"></p>
-
-    </section>
 
   </main>
 

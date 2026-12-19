@@ -25,7 +25,7 @@ button, input, textarea { font: inherit; }
 .connection { display: flex; align-items: center; flex-wrap: wrap; justify-content: end; gap: .5rem; }
 .connection a { color: var(--brand-deep); font-size: .88rem; text-underline-offset: .2em; }
 .badge { padding: .35rem .7rem; border-radius: 100px; background: var(--brand-soft); color: var(--brand-deep); font-size: .8rem; white-space: nowrap; }
-form { display: grid; gap: 1rem; }
+form, #entry-fields { display: grid; gap: 1rem; }
 .panel { background: var(--paper); border: 1px solid var(--line); border-radius: .85rem; padding: 1.4rem; }
 .script-full-width { grid-column: 1 / -1; }
 .panel h2 { font-size: 1.1rem; margin-bottom: .95rem; }
@@ -34,7 +34,7 @@ fieldset { border: 0; padding: 0; margin: 0; min-inline-size: 0; }
 legend, label[for] { color: var(--ink); font-size: .95rem; font-weight: 650; }
 legend { padding: 0; }
 .required { color: var(--brand); margin-inline-start: .3rem; font-size: .72rem; font-weight: 650; }
-input[type=text], textarea {
+input:is([type=text], [type=date]), textarea {
   width: 100%; display: block; margin-top: .4rem; padding: .6rem .75rem; color: var(--ink);
   background: #fafbf8; border: 1px solid var(--line); border-radius: .5rem;
 }
@@ -49,7 +49,7 @@ textarea { min-height: 5.3rem; resize: vertical; }
 }
 .chip input:checked + span { color: var(--brand-deep); background: var(--brand-soft); border-color: var(--brand); font-weight: 650; }
 .chip:hover span { border-color: var(--brand); }
-.chip input:focus-visible + span, :is(button, textarea, input[type=text], a):focus-visible {
+.chip input:focus-visible + span, :is(button, textarea, input:is([type=text], [type=date]), a):focus-visible {
   outline: 3px solid var(--brand); outline-offset: 2px;
 }
 .actions {
@@ -78,17 +78,22 @@ button:disabled { cursor: default; opacity: .58; }
   .chip span { min-height: 2.75rem; }
 }
 
-.call-record { margin-top: 1rem; }
-.record-header { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: .55rem; }
-.record-header h2 { margin-bottom: .2rem; }
-#record-state, #copy-result { font-size: .86rem; color: var(--muted); }
-#record-text { margin-top: .75rem; }
-#copy-result:not(:empty) { margin-top: .4rem; }
-
-
+[hidden] { display: none !important; }
+.call-fields { display: grid; gap: 1rem; }
+#sms-line { margin-left: 1rem; font-size: .92rem; cursor: pointer; }
+#sms { accent-color: var(--brand); }
+#clock, #destination { color: var(--muted); font-size: .88rem; }
+#clock:not(:empty), #retry { margin-top: .5rem; }
+#matching > [data-choice-field], #record-heading { margin-top: 1.2rem; }
+#record-text { background: var(--brand-soft); line-height: 1.6; }
+@media (min-width: 40rem) {
+  .identity { grid-template-columns: 2fr minmax(10rem,1fr) minmax(9rem,1fr); }
+}
 #mapping-list { display: grid; grid-template-columns: auto minmax(0, 1fr); margin: .8rem 0 0; }
 #mapping-list dt, #mapping-list dd { padding: .5rem .6rem; margin: 0; border-top: 1px solid var(--line); }
 #mapping-list dt { font-weight: 600; color: var(--brand-deep); }
 #mapping-list dd { white-space: pre-wrap; overflow-wrap: anywhere; }
 #sheet-status:not(:empty) { margin-bottom: .8rem; }
+#discard { grid-column: 1 / -1; justify-self: end; background: var(--muted); }
+#entry-fields:disabled { opacity: .75; }
 </style>
