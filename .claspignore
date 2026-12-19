@@ -1,0 +1,16 @@
+# 모든 파일 업로드 제외
+**/**
+
+# Apps Script 소스 코드 허용
+!**/*.gs
+!**/*.js
+!**/*.html
+
+# Apps Script 프로젝트 설정 허용
+!appsscript.json
+
+# 테스트 코드 제외
+**/*.test.js
+**/*.spec.js
+**/tests/**
+**/__tests__/**
