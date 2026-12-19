@@ -1,3 +1,29 @@
+// 최종 고관여후보자 명부의 A~V열 머리글
+const SHEET_HEADERS = Object.freeze([
+  '후보자 ID', // A
+  '이름', // B
+  '연락처', // C
+  '담당자', // D
+  '매칭 진행 상황', // E
+  '다음 조치', // F
+  '상담날짜', // G
+  '본업 여부', // H
+  '거주지', // I
+  '현직 설계사 여부', // J
+  '보험 경력', // K
+  '자격증', // L
+  '활동 형태', // M
+  '활동 시작 시점', // N
+  '활동 가능 시간', // O
+  '희망 월수입', // P
+  '희망 조건', // Q
+  '고려 사항', // R
+  '연락 가능 시간', // S
+  '미팅 가능 시간', // T
+  '이동 가능 지역', // U
+  '정보 전달 동의', // V
+]);
+
 /**
  * 대상 스프레드시트에서 고관여후보자 명부 탭을 가져온다.
  *
@@ -31,32 +57,6 @@ function getCandidateSheet_() {
  * @param {GoogleAppsScript.Spreadsheet.Sheet} sheet
  */
 function validateSheetHeaders_(sheet) {
-  // 최종 고관여후보자 명부의 A~V열 머리글
-  const expectedHeaders = [
-    '후보자 ID', // A
-    '이름', // B
-    '연락처', // C
-    '담당자', // D
-    '매칭 진행 상황', // E
-    '다음 조치', // F
-    '상담날짜', // G
-    '본업 여부', // H
-    '거주지', // I
-    '현직 설계사 여부', // J
-    '보험 경력', // K
-    '자격증', // L
-    '활동 형태', // M
-    '활동 시작 시점', // N
-    '활동 가능 시간', // O
-    '희망 월수입', // P
-    '희망 조건', // Q
-    '고려 사항', // R
-    '연락 가능 시간', // S
-    '미팅 가능 시간', // T
-    '이동 가능 지역', // U
-    '정보 전달 동의', // V
-  ];
-
   // 대상 시트의 열 개수 확인
   if (sheet.getMaxColumns() < CONFIG.COLUMN_COUNT) {
     throw new Error('명부의 열 개수가 부족합니다. 시트 양식을 확인해 주세요.');
@@ -68,9 +68,9 @@ function validateSheetHeaders_(sheet) {
     .getDisplayValues()[0];
 
   // 각 열의 머리글 검증
-  for (let i = 0; i < expectedHeaders.length; i++) {
+  for (let i = 0; i < SHEET_HEADERS.length; i++) {
     // 공백 및 줄바꿈 제거 후 비교
-    const expected = expectedHeaders[i].replace(/\s+/g, '');
+    const expected = SHEET_HEADERS[i].replace(/\s+/g, '');
 
     const actual = actualHeaders[i].replace(/\s+/g, '');
 
@@ -79,7 +79,7 @@ function validateSheetHeaders_(sheet) {
       const column = String.fromCharCode(65 + i);
 
       throw new Error(
-        `${column}열 머리글이 일치하지 않습니다. ` + `예상 항목: ${expectedHeaders[i]}`
+        `${column}열 머리글이 일치하지 않습니다. ` + `예상 항목: ${SHEET_HEADERS[i]}`
       );
     }
   }
