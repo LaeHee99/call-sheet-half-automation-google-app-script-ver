@@ -127,14 +127,9 @@
 
 
     // 텍스트 입력 및 선택 버튼 변경 감지
-    form.addEventListener('input', refresh);
-
-
-    // 입력 폼 초기화 이후 통화 기록 갱신
-    form.addEventListener('reset', () => {
-
-      setTimeout(refresh, 0);
-
+    form.addEventListener('input', event => {
+      // 다음 후보자의 입력이 시작되기 전까지 직전 기록을 복사할 수 있게 둔다.
+      if (event.target.name !== 'owner') refresh();
     });
 
 
@@ -169,6 +164,13 @@
       }
 
     });
+
+    return function keepSubmittedRecord(text) {
+      preview.value = text;
+      state.textContent = '방금 등록한 후보자의 통화 기록';
+      button.disabled = false;
+      result.textContent = '';
+    };
   }
 
 </script>

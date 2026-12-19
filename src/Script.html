@@ -34,7 +34,9 @@
    *
    * @param {Array<Object>} fields 상담 항목 목록
    */
-  function renderForm(fields) {
+  function renderForm(options) {
+    const { fields } = options;
+    registrationMode = options.mode;
     for (const field of fields) {
       // 콜 담당자는 Index.html에 이미 존재한다.
       if (field.key === "owner") {
@@ -44,7 +46,8 @@
       renderField(field);
     }
 
-    mode.textContent = "개발 모드";
+    mode.textContent = registrationMode === 'WRITE' ? '시트 등록 모드' : '검증 모드 · 저장 안 함';
+    setSubmitting(false);
 
     checkSheetButton.disabled = false;
   }
@@ -230,9 +233,116 @@
     console.error(error);
   }
 
-  // 등록 기능 구현 전까지 폼 제출 방지
-  form.addEventListener("submit", function (event) {
+  const submitButton = document.getElementById('submit');
+  const mapping = document.getElementById('mapping');
+  const mappingList = document.getElementById('mapping-list');
+  let registrationMode;
+  let revision = 0;
+
+  function setSubmitting(busy) {
+    submitButton.disabled = busy;
+    if (registrationMode === 'WRITE') {
+      submitButton.textContent = busy ? '등록 중…' : '1차 상담 등록';
+    } else {
+      submitButton.textContent = busy ? '검증 중…' : '입력값 검증 및 열 확인';
+    }
+  }
+
+  function showMessage(message, error = false) {
+    result.textContent = message;
+    result.dataset.kind = error ? 'error' : 'success';
+  }
+
+  function clearMapping() {
+    mapping.hidden = true;
+    mappingList.replaceChildren();
+  }
+
+  function showMapping(cells) {
+    clearMapping();
+    for (const cell of cells) {
+      const heading = document.createElement('dt');
+      heading.textContent = cell.letter + ' · ' + cell.label;
+      const value = document.createElement('dd');
+      value.textContent = cell.value;
+      mappingList.append(heading, value);
+    }
+    mapping.hidden = false;
+  }
+
+  function showErrors(errors) {
+    let first;
+    for (const line of form.querySelectorAll('[data-error]')) {
+      const key = line.dataset.error;
+      const message = errors[key] || '';
+      line.textContent = message;
+      for (const control of form.querySelectorAll('[name="' + key + '"]')) {
+        control.setAttribute('aria-invalid', String(Boolean(message)));
+        if (message && !first) first = control;
+      }
+    }
+    if (first) first.focus();
+  }
+
+  form.addEventListener('input', () => {
+    revision++;
+    clearMapping();
+    showMessage('');
+    const line = form.querySelector('[aria-invalid=true]');
+    if (line) showErrors({});
+  });
+
+  form.addEventListener('submit', event => {
     event.preventDefault();
+    if (submitButton.disabled) return;
+    const submitted = revision;
+    const input = Object.fromEntries(new FormData(form));
+    // GA 매칭 세부 시점은 통화 기록 전용으로만 보관한다.
+    const record = buildCallRecord(input, document.getElementById('call-matching').value.trim());
+    setSubmitting(true);
+    showErrors({});
+    clearMapping();
+    showMessage('');
+
+    function failed() {
+      setSubmitting(false);
+      showMessage(registrationMode === 'WRITE'
+        ? '등록 결과를 확인할 수 없습니다. 명부와 연결 상태를 확인해 주세요. 입력은 유지됩니다.'
+        : '검증에 실패했습니다. 계정 권한과 연결 상태를 확인해 주세요.', true);
+    }
+
+    function completed(response) {
+      setSubmitting(false);
+      // 서버 응답 전에 다음 입력이 시작됐으면 현재 폼을 덮어쓰지 않는다.
+      if (response.status === 'created') {
+        if (submitted === revision) {
+          form.reset();
+          keepSubmittedRecord(record);
+          document.getElementById('candidate-id').focus();
+        }
+        showMessage('등록 완료 · ' + response.row + '행' +
+          (submitted !== revision ? ' · 등록 요청 후 변경한 내용은 저장되지 않았습니다.' : ''));
+      } else if (submitted !== revision) {
+        showMessage('입력값이 변경되었습니다. 다시 확인해 주세요.', true);
+      } else if (response.status === 'preview') {
+        showMapping(response.cells);
+        showMessage('검증 완료 · ' + response.cells.length + '개 셀 · 시트에 저장하지 않았습니다.');
+      } else if (response.status === 'invalid') {
+        showErrors(response.errors);
+        showMessage(response.errors.form || '입력 항목을 확인해 주세요.', true);
+      } else if (response.status === 'duplicate') {
+        showMessage('이미 등록된 후보자입니다 · ' + response.row + '행', true);
+      } else {
+        showMessage(response.message || '등록되지 않았습니다.', true);
+      }
+    }
+
+    try {
+      google.script.run.withSuccessHandler(completed).withFailureHandler(failed)
+        .submitCandidate(input, registrationMode);
+    } catch {
+      failed();
+    }
   });
 
   /**
@@ -294,7 +404,7 @@
   setupOwner(form);
 
   // 통화 기록 기능 초기화
-  setupCallRecord(form);
+  const keepSubmittedRecord = setupCallRecord(form);
 
   /**
    * 구글 시트 연결 확인
@@ -308,15 +418,12 @@
 
     checkSheetButton.textContent = "확인 중…";
 
-    mode.textContent = "연결 확인 중";
-
     sheetStatus.textContent = "";
 
     google.script.run
 
       // 서버 요청 성공
       .withSuccessHandler((response) => {
-        mode.textContent = "시트 연결됨";
 
         checkSheetButton.disabled = false;
 
@@ -330,7 +437,6 @@
 
       // 서버 요청 실패
       .withFailureHandler((error) => {
-        mode.textContent = "연결 실패";
 
         checkSheetButton.disabled = false;
 
