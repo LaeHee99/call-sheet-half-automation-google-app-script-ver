@@ -43,3 +43,13 @@ function getFormOptions() {
 
   return getCandidateOptions_();
 }
+
+/**
+ * 프론트엔드에서 호출하는 시트 연결 확인 함수
+ *
+ * @return {Object} 시트 연결 결과
+ */
+function checkSheetConnection() {
+
+  return checkSheetConnection_();
+}

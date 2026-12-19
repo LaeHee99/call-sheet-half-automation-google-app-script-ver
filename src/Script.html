@@ -1,14 +1,18 @@
 <script>
-
   // 상담 등록 폼
-  const form = document.getElementById('registration');
+  const form = document.getElementById("registration");
 
   // 현재 프로그램 상태 표시 영역
-  const mode = document.getElementById('mode');
+  const mode = document.getElementById("mode");
 
   // 등록 결과 및 오류 메시지 표시 영역
-  const result = document.getElementById('result');
+  const result = document.getElementById("result");
 
+  // 시트 연결 확인 버튼
+  const checkSheetButton = document.getElementById("check-sheet");
+
+  // 시트 연결 결과 메시지
+  const sheetStatus = document.getElementById("sheet-status");
 
   /**
    * 화면 초기화
@@ -16,15 +20,13 @@
    * 서버에서 상담 항목 및 선택지 정보를 가져온다.
    */
   function initialize() {
-
-    mode.textContent = '불러오는 중';
+    mode.textContent = "불러오는 중";
 
     google.script.run
       .withSuccessHandler(renderForm)
       .withFailureHandler(handleLoadError)
       .getFormOptions();
   }
-
 
   /**
    * 서버에서 전달받은 상담 항목을 순회하며
@@ -33,20 +35,19 @@
    * @param {Array<Object>} fields 상담 항목 목록
    */
   function renderForm(fields) {
-
     for (const field of fields) {
-
       // 콜 담당자는 Index.html에 이미 존재한다.
-      if (field.key === 'owner') {
+      if (field.key === "owner") {
         continue;
       }
 
       renderField(field);
     }
 
-    mode.textContent = '개발 모드';
-  }
+    mode.textContent = "개발 모드";
 
+    checkSheetButton.disabled = false;
+  }
 
   /**
    * 입력 항목의 종류에 따라
@@ -55,16 +56,14 @@
    * @param {Object} field 상담 항목 정보
    */
   function renderField(field) {
-
     // Index.html에서 해당 항목이 들어갈 위치를 찾는다.
     const container = document.querySelector(
-      `[data-choice-field="${field.key}"]`
+      `[data-choice-field="${field.key}"]`,
     );
 
     // 해당 위치를 찾지 못한 경우 경고 출력
     if (!container) {
-
-      console.warn('입력 영역을 찾을 수 없습니다.', field.key);
+      console.warn("입력 영역을 찾을 수 없습니다.", field.key);
 
       return;
     }
@@ -73,17 +72,13 @@
     container.replaceChildren();
 
     // 버튼 선택형 항목
-    if (field.type === 'choice') {
-
+    if (field.type === "choice") {
       createChoiceField(container, field);
-
     } else {
-
       // 주관식 입력형 항목
       createTextField(container, field);
     }
   }
-
 
   /**
    * 버튼 선택형 항목을 생성한다.
@@ -94,53 +89,47 @@
    * @param {Object} field 상담 항목 정보
    */
   function createChoiceField(container, field) {
-
     // 관련 버튼들을 하나의 그룹으로 묶는다.
-    const fieldset = document.createElement('fieldset');
+    const fieldset = document.createElement("fieldset");
 
     // 항목 제목
-    const legend = document.createElement('legend');
+    const legend = document.createElement("legend");
 
     legend.textContent = field.label;
 
     // 필수 항목 표시
     if (field.required) {
+      const required = document.createElement("span");
 
-      const required = document.createElement('span');
-
-      required.className = 'required';
-      required.textContent = '필수';
+      required.className = "required";
+      required.textContent = "필수";
 
       legend.append(required);
     }
 
     // 선택 버튼들을 담을 영역
-    const options = document.createElement('div');
+    const options = document.createElement("div");
 
-    options.className = 'chips';
+    options.className = "chips";
 
     // 선택지 개수만큼 버튼 생성
     for (const choice of field.choices) {
+      const chip = document.createElement("label");
 
-      const chip = document.createElement('label');
-
-      chip.className = 'chip';
+      chip.className = "chip";
 
       // 실제 선택값을 저장하는 라디오 버튼
-      const radio = document.createElement('input');
+      const radio = document.createElement("input");
 
-      radio.type = 'radio';
+      radio.type = "radio";
       radio.name = field.key;
       radio.value = choice;
       radio.required = field.required;
 
-      radio.setAttribute(
-        'aria-describedby',
-        'error-' + field.key
-      );
+      radio.setAttribute("aria-describedby", "error-" + field.key);
 
       // 버튼에 표시할 텍스트
-      const text = document.createElement('span');
+      const text = document.createElement("span");
 
       text.textContent = choice;
 
@@ -161,7 +150,6 @@
     container.append(fieldset);
   }
 
-
   /**
    * 주관식 입력 항목을 생성한다.
    *
@@ -172,9 +160,8 @@
    * @param {Object} field 상담 항목 정보
    */
   function createTextField(container, field) {
-
     // 항목 제목
-    const label = document.createElement('label');
+    const label = document.createElement("label");
 
     label.htmlFor = field.key;
     label.textContent = field.label;
@@ -182,18 +169,15 @@
     let input;
 
     // 여러 줄 입력란 생성
-    if (field.type === 'textarea') {
-
-      input = document.createElement('textarea');
+    if (field.type === "textarea") {
+      input = document.createElement("textarea");
 
       input.rows = 3;
-
     } else {
-
       // 한 줄 입력란 생성
-      input = document.createElement('input');
+      input = document.createElement("input");
 
-      input.type = 'text';
+      input.type = "text";
     }
 
     // 입력 요소 공통 속성 설정
@@ -202,12 +186,9 @@
     input.required = field.required;
     input.maxLength = field.maxLength;
 
-    input.placeholder = field.maxLength + '자 이내';
+    input.placeholder = field.maxLength + "자 이내";
 
-    input.setAttribute(
-      'aria-describedby',
-      'error-' + field.key
-    );
+    input.setAttribute("aria-describedby", "error-" + field.key);
 
     // 오류 메시지 영역
     const error = createErrorElement(field.key);
@@ -216,7 +197,6 @@
     container.append(label, input, error);
   }
 
-
   /**
    * 각 입력 항목의 오류 메시지 표시 영역을 생성한다.
    *
@@ -224,18 +204,16 @@
    * @return {HTMLElement} 오류 메시지 요소
    */
   function createErrorElement(key) {
+    const error = document.createElement("p");
 
-    const error = document.createElement('p');
+    error.className = "field-error";
 
-    error.className = 'field-error';
-
-    error.id = 'error-' + key;
+    error.id = "error-" + key;
 
     error.dataset.error = key;
 
     return error;
   }
-
 
   /**
    * 상담 항목 조회 실패 처리
@@ -243,106 +221,132 @@
    * @param {Error} error 서버 오류 정보
    */
   function handleLoadError(error) {
+    mode.textContent = "연결 실패";
 
-    mode.textContent = '연결 실패';
+    result.textContent = "상담 항목을 불러오지 못했습니다.";
 
-    result.textContent =
-      '상담 항목을 불러오지 못했습니다.';
-
-    result.dataset.kind = 'error';
+    result.dataset.kind = "error";
 
     console.error(error);
   }
 
-
   // 등록 기능 구현 전까지 폼 제출 방지
-  form.addEventListener('submit', function(event) {
-
+  form.addEventListener("submit", function (event) {
     event.preventDefault();
   });
 
   /**
- * 콜 담당자 정보 유지 기능
- *
- * 새로고침하거나 상담 입력 폼이 초기화되어도
- * 현재 브라우저 세션에서는 담당자를 유지한다.
- *
- * @param {HTMLFormElement} form 상담 등록 폼
- */
-function setupOwner(form) {
-
-  // 콜 담당자 입력 요소 조회
-  const owner = form.elements.namedItem('owner');
-
-  // 브라우저 저장소에서 사용할 식별 키
-  const key = 'callSheet.owner';
-
-
-  /**
-   * 기존에 저장된 담당자 정보를 불러온다.
+   * 콜 담당자 정보 유지 기능
+   *
+   * 새로고침하거나 상담 입력 폼이 초기화되어도
+   * 현재 브라우저 세션에서는 담당자를 유지한다.
+   *
+   * @param {HTMLFormElement} form 상담 등록 폼
    */
-  function restore() {
+  function setupOwner(form) {
+    // 콜 담당자 입력 요소 조회
+    const owner = form.elements.namedItem("owner");
 
-    try {
+    // 브라우저 저장소에서 사용할 식별 키
+    const key = "callSheet.owner";
 
-      owner.value = sessionStorage.getItem(key) ?? owner.value;
-
-    } catch {
-
-      // 브라우저 저장소가 차단된 경우에도
-      // 현재 화면에서 직접 입력할 수 있도록 한다.
+    /**
+     * 기존에 저장된 담당자 정보를 불러온다.
+     */
+    function restore() {
+      try {
+        owner.value = sessionStorage.getItem(key) ?? owner.value;
+      } catch {
+        // 브라우저 저장소가 차단된 경우에도
+        // 현재 화면에서 직접 입력할 수 있도록 한다.
+      }
     }
+
+    // 페이지에 처음 접속했을 때 담당자 복원
+    restore();
+
+    // 담당자가 변경될 때마다 저장
+    owner.addEventListener("input", () => {
+      try {
+        if (owner.value.trim()) {
+          sessionStorage.setItem(key, owner.value);
+        } else {
+          // 입력값을 모두 삭제한 경우 저장값도 삭제
+          sessionStorage.removeItem(key);
+        }
+      } catch {
+        // 저장소를 사용할 수 없는 환경에서는
+        // 현재 화면의 입력값만 유지한다.
+      }
+    });
+
+    // 상담 등록 후 입력 폼이 초기화되어도 담당자는 유지
+    form.addEventListener("reset", () => {
+      const current = owner.value;
+
+      setTimeout(() => {
+        owner.value = current;
+      }, 0);
+    });
   }
 
+  // 콜 담당자 유지 기능 초기화
+  setupOwner(form);
 
-  // 페이지에 처음 접속했을 때 담당자 복원
-  restore();
+  // 통화 기록 기능 초기화
+  setupCallRecord(form);
 
+  /**
+   * 구글 시트 연결 확인
+   *
+   * 버튼을 클릭하면 서버에 시트 연결 및
+   * 머리글 검증을 요청한다.
+   */
+  checkSheetButton.addEventListener("click", () => {
+    // 중복 요청 방지
+    checkSheetButton.disabled = true;
 
-  // 담당자가 변경될 때마다 저장
-  owner.addEventListener('input', () => {
+    checkSheetButton.textContent = "확인 중…";
 
-    try {
+    mode.textContent = "연결 확인 중";
 
-      if (owner.value.trim()) {
+    sheetStatus.textContent = "";
 
-        sessionStorage.setItem(key, owner.value);
+    google.script.run
 
-      } else {
+      // 서버 요청 성공
+      .withSuccessHandler((response) => {
+        mode.textContent = "시트 연결됨";
 
-        // 입력값을 모두 삭제한 경우 저장값도 삭제
-        sessionStorage.removeItem(key);
-      }
+        checkSheetButton.disabled = false;
 
-    } catch {
+        checkSheetButton.textContent = "시트 연결 확인";
 
-      // 저장소를 사용할 수 없는 환경에서는
-      // 현재 화면의 입력값만 유지한다.
-    }
+        sheetStatus.style.color = "green";
+
+        sheetStatus.textContent =
+          `${response.sheetName} · ` + `${response.columnCount}개 열 검증 완료`;
+      })
+
+      // 서버 요청 실패
+      .withFailureHandler((error) => {
+        mode.textContent = "연결 실패";
+
+        checkSheetButton.disabled = false;
+
+        checkSheetButton.textContent = "시트 연결 확인";
+
+        sheetStatus.style.color = "red";
+
+        sheetStatus.textContent = "시트 연결 실패: " + error.message;
+
+        console.error(error);
+      })
+
+      // Code.gs의 서버 함수 호출
+      .checkSheetConnection();
   });
-
-
-  // 상담 등록 후 입력 폼이 초기화되어도 담당자는 유지
-  form.addEventListener('reset', () => {
-
-    const current = owner.value;
-
-    setTimeout(() => {
-
-      owner.value = current;
-
-    }, 0);
-  });
-}
-
-
-// 콜 담당자 유지 기능 초기화
-setupOwner(form);
-
-// 통화 기록 기능 초기화
-setupCallRecord(form);
 
   // 페이지 초기화 실행
   initialize();
-
 </script>

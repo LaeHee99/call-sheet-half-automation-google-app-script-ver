@@ -22,10 +22,27 @@
       </div>
 
       <div class="connection">
-        <span class="badge" id="mode">개발 모드</span>
-      </div>
+
+  <!-- 현재 연결 상태 -->
+  <span class="badge" id="mode">
+    개발 모드
+  </span>
+
+  <!-- 구글 시트 연결 확인 -->
+  <button
+    type="button"
+    id="check-sheet"
+    class="text-button"
+    disabled
+  >
+    시트 연결 확인
+  </button>
+
+</div>
 
     </header>
+
+    <p id="sheet-status" role="status" aria-live="polite"></p>
 
 
     <!-- 상담 등록 폼 -->
