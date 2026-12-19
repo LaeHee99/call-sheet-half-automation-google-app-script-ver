@@ -1,0 +1,24 @@
+{
+  "name": "call-sheet-apps-script",
+  "version": "1.0.0",
+  "description": "",
+  "main": "index.js",
+  "scripts": {
+    "test": "echo \"Error: no test specified\" && exit 1"
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/LaeHee99/call-sheet-half-automation-google-app-script-ver.git"
+  },
+  "keywords": [],
+  "author": "",
+  "license": "ISC",
+  "bugs": {
+    "url": "https://github.com/LaeHee99/call-sheet-half-automation-google-app-script-ver/issues"
+  },
+  "homepage": "https://github.com/LaeHee99/call-sheet-half-automation-google-app-script-ver#readme",
+  "private": true,
+  "devDependencies": {
+    "@google/clasp": "^3.4.1"
+  }
+}
