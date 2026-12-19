@@ -17,7 +17,7 @@ function doGet() {
   return HtmlService
     .createTemplateFromFile('Index')
     .evaluate()
-    .setTitle('고관여 후보자 상담 등록')
+    .setTitle('후보자 콜 등록')
     .addMetaTag('viewport', 'width=device-width, initial-scale=1');
 }
 
@@ -46,7 +46,8 @@ function include_(filename) {
  */
 function getFormOptions() {
 
-  return { mode: requireAccess_(), fields: getCandidateOptions_() };
+  return { mode: requireAccess_(), fields: getCandidateOptions_(), callFields: callOptions_(),
+    today: Utilities.formatDate(new Date(), 'Asia/Seoul', 'yyyy-MM-dd') };
 }
 
 /**
@@ -57,20 +58,31 @@ function getFormOptions() {
 function checkSheetConnection() {
 
   requireAccess_();
-  return checkSheetConnection_();
+  const result = checkSheetConnection_();
+  callSheet_(SpreadsheetApp.openById(getSpreadsheetId_()));
+  result.sheetName = CALL_TAB + ' / ' + result.sheetName;
+  result.columnCount += CALL_HEADERS.length;
+  return result;
 }
-/**
- * 검증 모드는 시트에 접근하지 않는다. 화면을 열어 둔 동안 모드가 바뀌면 다시 확인한다.
- * 실제 등록은 WRITE가 명시된 경우에만 허용한다.
- */
-function submitCandidate(input, expectedMode) {
+
+// 선택 요청을 받은 시각을 사용한다. 등록할 때 다시 시간을 계산하지 않는다.
+function getCallTime() {
+  const selected = new Date();
+  requireAccess_();
+  return Utilities.formatDate(selected, 'Asia/Seoul', 'HH:mm');
+}
+
+function submitCandidate(input, expectedMode, requestId) {
   const mode = requireAccess_();
   if (mode !== expectedMode) {
     return { status: 'changed', message: '등록 설정이 변경됐습니다. 새로고침 후 다시 시도해 주세요.' };
   }
-  const checked = validateCandidate_(input);
+  const checked = validateCall_(input);
   if (checked.errors) return { status: 'invalid', errors: checked.errors };
-  const cells = mapCandidateCells_(checked.values);
-  if (mode === 'PREVIEW') return { status: 'preview', cells };
-  return saveCandidate_(cells);
+  const { history, roster } = checked;
+  if (mode === 'PREVIEW') return { status: 'preview', cells: roster, history };
+  if (typeof requestId !== 'string' || !/^[a-f0-9]{32}$/.test(requestId)) {
+    return { status: 'invalid', errors: { form: '등록 요청 ID가 없습니다. 새로고침 후 다시 시도해 주세요.' } };
+  }
+  return saveCandidate_(roster, history, requestId);
 }

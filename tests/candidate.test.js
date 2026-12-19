@@ -53,26 +53,61 @@ test('글자 수 경계와 여러 줄 입력', () => {
   assert.equal(c.V, 'Y');
 });
 
+const baseCall = { candidateId:'01234567', owner:'가상', date:'2026-12-19', channel:'유선', contact:'연결' };
+const match = { ...baseCall, ...full, outcome:'매칭 희망' };
+
+function logTemplate() {
+  const row = Array.from({length:21}, () => ({}));
+  for (const c of [4,16,17,18,19,20,21]) row[c-1].userEnteredValue = {formulaValue:'=A6'};
+  const lists = [['가상'], ...api.callOptions_().map(f => f.choices)];
+  [2,5,6,7,9,10].forEach((c,i) => {
+    row[c-1].dataValidation = {condition:{type:'ONE_OF_LIST',
+      values: lists[i].map(userEnteredValue => ({userEnteredValue}))}};
+  });
+  return row;
+}
+
+const submit = (input, mode, id = 'a'.repeat(32)) => api.submitCandidate(input, mode, id);
+
 function fakeSheet(rows) {
   const properties = { ALLOWED_EMAILS: 'owner@example.com', REGISTRATION_MODE: 'WRITE', SPREADSHEET_ID: 'fake' };
   const state = { properties, email: 'owner@example.com', writes: [], released: 0, locked: false, ids: [] };
+  state.metadata = [];
+  state.width = 22;
   api.Session = { getActiveUser: () => ({ getEmail: () => state.email }) };
   api.PropertiesService = { getScriptProperties: () => ({ getProperty: k => properties[k] }) };
   api.LockService = { getScriptLock: () => ({
     tryLock: () => !state.locked, releaseLock: () => state.released++,
   }) };
-  const sheet = { getSheetId: () => 0, getMaxColumns: () => 22, getMaxRows: () => 5 + rows.length,
+  const sheet = { getSheetId: () => 0, getMaxColumns: () => state.width, getMaxRows: () => 5 + rows.length,
     getParent: () => ({ getId: () => 'fake' }),
     getRange: () => ({ getDisplayValues: () => [state.headers || vm.runInContext('SHEET_HEADERS', api)] }) };
-  api.SpreadsheetApp = { openById: () => ({ getSheetByName: () => sheet }) };
+  state.log = [logTemplate()];
+  const log = {getSheetId: () => 12, getMaxColumns: () => 31, getMaxRows: () => 5 + state.log.length,
+    getRange: () => ({getDisplayValues: () => [state.logHeaders || vm.runInContext('CALL_HEADERS',api)]})};
+  api.SpreadsheetApp = { openById: () => ({ getSheetByName: name => name.startsWith('1.') ? log : sheet }) };
   api.Sheets = { Spreadsheets: {
-    Values: { get: () => ({ values: state.ids }) },
+    Values: { get: (_,range) => ({ values: range.includes('C6:C') ? state.logIds || [] : state.ids }) },
     get: (_, opt) => {
+      if (!opt.ranges) return { developerMetadata: state.metadata };
+      if (opt.ranges[0].includes(':U')) {
+        const [,a,b] = opt.ranges[0].match(/A(\d+):U(\d+)/);
+        return {sheets:[{data:[{rowData:state.log.slice(a-6,b-5).map(values=>({values}))}]}]};
+      }
       const [, from, to] = opt.ranges[0].match(/A(\d+):V(\d+)/);
       const rowData = rows.slice(from - 6, to - 5).map(values => ({ values }));
       return { sheets: [{ data: [{ rowData }] }] };
     },
-    batchUpdate: ({requests}) => state.writes.push(requests),
+    batchUpdate: ({requests}) => {
+      state.writes.push(requests);
+      for (const request of requests) {
+        if (request.createDeveloperMetadata) state.metadata.push(request.createDeveloperMetadata.developerMetadata);
+        if (request.deleteDeveloperMetadata) {
+          const lookup = request.deleteDeveloperMetadata.dataFilter.developerMetadataLookup;
+          state.metadata = state.metadata.filter(m => m.metadataId !== lookup.metadataId);
+        }
+      }
+    },
   }};
   return state;
 }
@@ -90,11 +125,11 @@ test('허용 목록과 모드 재검증, 미리보기에서는 시트 접근 금
   const state = fakeSheet([]);
   state.properties.REGISTRATION_MODE = '';
   api.SpreadsheetApp = null;
-  assert.equal(api.submitCandidate(full, 'PREVIEW').cells.length, 17);
-  assert.equal(api.submitCandidate(full, 'WRITE').status, 'changed');
+  assert.equal(submit(match, 'PREVIEW').cells.length, 17);
+  assert.equal(submit(match, 'WRITE').status, 'changed');
   for (const email of ['', 'stranger@example.com']) {
     state.email = email;
-    assert.throws(() => api.submitCandidate(full, 'PREVIEW'), /접근 권한/);
+    assert.throws(() => submit(match, 'PREVIEW'), /접근 권한/);
     assert.throws(() => api.checkSheetConnection(), /접근 권한/);
     assert.throws(() => api.getFormOptions(), /접근 권한/);
   }
@@ -103,11 +138,12 @@ test('허용 목록과 모드 재검증, 미리보기에서는 시트 접근 금
 test('중복 ID가 빈 행 뒤에 있는 경우와 잠금 경합', () => {
   const state = fakeSheet([template(), template()]);
   state.ids = [[], [1234567]];
-  assert.equal(api.submitCandidate(full, 'WRITE').row, 7);
+  assert.equal(submit(match, 'WRITE').existingRow, 7);
   state.locked = true;
-  assert.equal(api.submitCandidate(full, 'WRITE').status, 'busy');
+  assert.equal(submit(match, 'WRITE').status, 'busy');
   assert.equal(state.released, 1);
-  assert.equal(state.writes.length, 0);
+  assert.equal(state.writes.length, 1);
+  assert.ok(state.writes[0].filter(r => r.updateCells).every(r => r.updateCells.start.sheetId === 12));
 });
 
 test('수동 입력된 N열과 작성 중인 행을 건너뛰고 문자열만 저장', () => {
@@ -115,9 +151,9 @@ test('수동 입력된 N열과 작성 중인 행을 건너뛰고 문자열만 �
   rows[0][13].userEnteredValue = { stringValue: '미정' };
   rows[1][3].userEnteredValue = { stringValue: '가상' };
   const state = fakeSheet(rows);
-  const response = api.submitCandidate({ ...minimum, conditions: '=1+1' }, 'WRITE');
+  const response = submit({ ...baseCall, ...minimum, outcome:'매칭 희망', conditions: '=1+1' }, 'WRITE');
   assert.equal(response.row, 8);
-  const writes = state.writes[0].map(r => r.updateCells);
+  const writes = state.writes[0].filter(r=>r.updateCells).map(r => r.updateCells).filter(w => w.start.sheetId === 0);
   assert.equal(writes.length, 6);
   assert.ok(writes.every(w => w.fields === 'userEnteredValue' && w.start.rowIndex === 7));
   assert.equal(writes[0].rows[0].values[0].userEnteredValue.stringValue, '01234567');
@@ -130,9 +166,9 @@ test('행 확장 요청에 후보자 값은 복제하지 않고 수식과 서식
     row[0].userEnteredValue = { stringValue: '99999999' };
     row[13].userEnteredValue = { stringValue: '미정' };
     const state = fakeSheet([row, ...tail]);
-    assert.equal(api.submitCandidate(full, 'WRITE').row, 7);
+    assert.equal(submit(match, 'WRITE').row, 7);
     assert.equal(state.writes.length, 1);
-    const ops = state.writes[0];
+    const ops = state.writes[0].filter(r => r.updateCells?.start.sheetId !== 12);
     if (tail.length) assert.equal(ops[0].insertDimension.range.endIndex, 26);
     else assert.equal(ops[0].appendDimension.length, 20);
     assert.equal(ops[1].copyPaste.pasteType, 'PASTE_FORMAT');
@@ -146,19 +182,19 @@ test('행 확장 요청에 후보자 값은 복제하지 않고 수식과 서식
 test('머리글 불일치, 손상된 양식, 잘못된 담당자, 쓰기 오류 시 잠금 해제', () => {
   const state = fakeSheet([[]]);
   state.headers = ['잘못된 이름'];
-  assert.throws(() => api.submitCandidate(full, 'WRITE'), /머리글/);
+  assert.throws(() => submit(match, 'WRITE'), /머리글/);
   state.headers = null;
-  assert.throws(() => api.submitCandidate(full, 'WRITE'), /수식/);
+  assert.throws(() => submit(match, 'WRITE'), /수식/);
   assert.equal(state.released, 2);
   assert.equal(state.writes.length, 0);
   const row = template();
   const second = fakeSheet([row]);
   row[3].dataValidation.condition = { type:'ONE_OF_LIST', values:[{userEnteredValue:'다른 담당자'}] };
-  assert.ok(api.submitCandidate(full, 'WRITE').errors.owner);
+  assert.ok(submit(match, 'WRITE').errors.owner);
   assert.equal(second.writes.length, 0);
   row[3].dataValidation.condition.type='ONE_OF_RANGE';
   api.Sheets.Spreadsheets.batchUpdate = () => {throw new Error('전송 실패')};
-  assert.throws(() => api.submitCandidate(full, 'WRITE'), /전송 실패/);
+  assert.throws(() => submit(match, 'WRITE'), /전송 실패/);
   assert.equal(second.released, 2);
 });
 
@@ -166,6 +202,174 @@ test('준비된 100행이 꽉 차고 끝에 미설정 행이 있어도 확장 �
   const rows = Array.from({length:100}, () => template());
   const state = fakeSheet([...rows, []]);
   state.ids = rows.map((_,i) => [20000000+i]);
-  assert.equal(api.submitCandidate(full,'WRITE').row,106);
-  assert.equal(state.writes[0][0].insertDimension.range.startIndex,105);
+  assert.equal(submit(match,'WRITE').row,106);
+  assert.equal(state.writes[0].find(r=>r.insertDimension).insertDimension.range.startIndex,105);
+});
+
+test('부재, 재컨택, 거절과 기타 결과별 기록 열 검증', () => {
+  for (const [outcome,contact,memo,extra] of [
+    ['재컨택','부재','14:35 부재, 문자 남김',{}],
+    ['재컨택','연락','15:20 통화, 재연락 요청 시간 : 내일 3시',{}],
+    ['거절','연결','시간 부족',{scope:'활동 전체 거절',reason:'TM 시간 부족'}],
+    ['보류','연결','검토',{}], ['확인 미완료','무응답','',{}]
+  ]) {
+    const state = fakeSheet([]);
+    const call = {...baseCall, outcome, contact, memo, ...extra, channel:'카톡'};
+    assert.equal(submit(call,'WRITE').callRow,6);
+    const cells = Object.fromEntries(state.writes[0].filter(r=>r.updateCells).map(({updateCells:w}) =>
+      [String.fromCharCode(65+w.start.columnIndex),w.rows[0].values[0].userEnteredValue.stringValue]));
+    assert.deepEqual(cells,{A:call.date,B:'가상',C:'01234567',E:'카톡',F:contact,G:outcome,
+      ...(memo ? {H:memo} : {}), ...(extra.scope ? {I:extra.scope,J:extra.reason} : {})});
+  }
+});
+
+test('두 탭을 단일 요청으로 기록하고 H열의 열 가지 항목을 서버에서 계산', () => {
+  const state = fakeSheet([template()]);
+  submit({...match, matching:'시험 후'},'WRITE');
+  assert.equal(state.writes.length,1);
+  const ops = state.writes[0].filter(o=>o.updateCells).map(o=>o.updateCells);
+  assert.ok(ops.some(o=>o.start.sheetId===0));
+  const h = ops.find(o=>o.start.sheetId===12 && o.start.columnIndex===7).rows[0].values[0].userEnteredValue.stringValue;
+  assert.equal(h.split('\n').length,10);
+  assert.match(h,/GA 매칭 : 시험 후/);
+  assert.match(h,/특이사항 : 본업 병행/);
+});
+
+test('거절 필수값, 허용 범위, 날짜 및 요청 시각 누락 검증', () => {
+  const state = fakeSheet([]);
+  for (const diff of [{outcome:'거절'}, {date:'2026-02-29'}, {channel:'이메일'},
+    {scope:'특정 GA만 거절'}, {outcome:'재컨택',contact:'연락',memo:'13:12 통화, 재연락 요청 시간 : '}]) {
+    assert.equal(submit({...baseCall,outcome:'보류',...diff},'WRITE').status,'invalid');
+  }
+  assert.equal(state.writes.length,0);
+});
+
+test('콜기록은 동일 ID 재등록 가능, K열이 있는 행 보존, 확장 시 수식만 복사', () => {
+  const state = fakeSheet([]);
+  state.logIds = [['01234567']];
+  state.log[0][2].userEnteredValue = {stringValue:'01234567'};
+  state.log.push(logTemplate());
+  state.log[1][10].userEnteredValue = {stringValue:'가상'};
+  const res = submit({...baseCall,outcome:'보류'},'WRITE');
+  assert.equal(res.callRow,8);
+  const ops = state.writes[0];
+  assert.equal(ops[0].appendDimension.length,20);
+  assert.deepEqual(Array.from(ops.filter(o=>o.copyPaste?.pasteType==='PASTE_FORMULA'),
+    o=>o.copyPaste.source.startColumnIndex),[3,15,16,17,18,19,20]);
+});
+
+test('한국 서버 시각 조회에도 계정 제한 적용', () => {
+  const state = fakeSheet([]);
+  api.Utilities = {formatDate: (_,tz,fmt) => tz + ' ' + fmt};
+  assert.equal(api.getCallTime(),'Asia/Seoul HH:mm');
+  state.email='';
+  assert.throws(()=>api.getCallTime(),/접근 권한/);
+});
+
+test('화면의 H열 미리보기와 서버 저장용 메모 형식 일치', () => {
+  const client = vm.createContext({});
+  const html = fs.readFileSync('src/CallRecord.html', 'utf8');
+  vm.runInContext(html.slice(html.indexOf('>') + 1, html.lastIndexOf('</script>')), client);
+  for (const data of [minimum, full, {...full, conditions:'원격\n저녁'}]) {
+    assert.equal(client.buildCallRecord(data,''), api.buildCallRecord_(data,''));
+  }
+});
+
+test('콜기록 머리글이 다르거나 양식이 손상되면 두 탭 모두 쓰지 않는다', () => {
+  const state = fakeSheet([template()]);
+  state.logHeaders = ['변경'];
+  assert.throws(()=>submit(match,'WRITE'),/머리글/);
+  state.logHeaders = null;
+  state.log[0][3] = {};
+  assert.throws(()=>submit(match,'WRITE'),/수식/);
+  assert.equal(state.writes.length,0);
+  assert.equal(state.released,2);
+});
+
+test('응답만 유실된 경우 같은 요청은 한 번만 저장하고 새 통화는 허용', () => {
+  const state = fakeSheet([template()]);
+  const original = api.Sheets.Spreadsheets.batchUpdate;
+  api.Sheets.Spreadsheets.batchUpdate = req => { original(req); throw Error('응답 유실'); };
+  assert.throws(() => submit(match, 'WRITE'), /응답 유실/);
+  api.Sheets.Spreadsheets.batchUpdate = original;
+  const retry = submit(match, 'WRITE');
+  assert.equal(retry.replayed, true);
+  assert.equal(retry.callRow, 6);
+  assert.equal(retry.row, 6);
+  assert.equal(state.writes.length, 1);
+  assert.ok(!state.metadata[0].metadataValue.includes(match.candidateId));
+  state.logIds = [[match.candidateId]];
+  state.log.push(logTemplate());
+  state.ids = [[match.candidateId]];
+  const next = submit(match, 'WRITE', 'b'.repeat(32));
+  assert.equal(next.callRow, 7);
+  assert.equal(next.existingRow, 6);
+  assert.equal(state.writes.length, 2);
+  assert.equal(api.submitCandidate(match, 'WRITE').status, 'invalid');
+});
+
+test('최근 100건만 유지하고 다른 메타데이터는 보존', () => {
+  const state = fakeSheet([]);
+  state.metadata.push({metadataKey:'other',metadataId:1});
+  for (let i=0; i<102; i++) {
+    submit({...baseCall,outcome:'보류'}, 'WRITE', i.toString(16).padStart(32,'0'));
+  }
+  assert.equal(state.metadata.length, 101);
+  assert.equal(state.metadata[0].metadataKey, 'other');
+  assert.equal(submit({...baseCall,outcome:'보류'},'WRITE','65'.padStart(32,'0')).replayed, true);
+});
+
+for (const width of [22,26,27]) {
+  for (const logFull of [true,false]) for (const rosterFull of [true,false]) {
+    test('850행과 85행 독립 처리 · 명부 ' + width + '열 · 확장 ' + logFull + '/' + rosterFull, () => {
+      const rows = Array.from({length:rosterFull ? 80 : 81}, template);
+      const state = fakeSheet(rows);
+      state.width = width;
+      state.log = Array.from({length:logFull ? 845 : 846}, logTemplate);
+      state.logIds = state.log.slice(0,845).map((r,i) => {
+        r[2].userEnteredValue={stringValue:String(30000000+i)};
+        return [30000000+i];
+      });
+      state.ids = rows.slice(0,80).map((r,i) => {
+        r[0].userEnteredValue={stringValue:String(40000000+i)};
+        return [40000000+i];
+      });
+      const result = submit(match,'WRITE');
+      assert.equal(result.callRow,851);
+      assert.equal(result.row,86);
+      assert.equal(state.writes.length,1);
+      const ops = state.writes[0];
+      assert.deepEqual(Array.from(ops.filter(op=>op.appendDimension), op=>op.appendDimension.sheetId),
+        [...(logFull ? [12] : []), ...(rosterFull ? [0] : [])]);
+      for (const op of ops) {
+        if (op.updateCells) {
+          const p = op.updateCells.start;
+          assert.equal(p.rowIndex, p.sheetId===12 ? 850 : 85);
+          assert.ok(p.columnIndex < (p.sheetId===12 ? 21 : 22));
+        }
+        if (op.copyPaste) {
+          const {source, destination} = op.copyPaste;
+          assert.equal(source.sheetId,destination.sheetId);
+          assert.equal(source.startRowIndex,source.sheetId===12 ? 849 : 84);
+          assert.equal(destination.startRowIndex,source.startRowIndex+1);
+          assert.equal(destination.endRowIndex-destination.startRowIndex,20);
+          assert.ok(destination.endColumnIndex <= (source.sheetId===12 ? 21 : 22));
+        }
+      }
+    });
+  }
+}
+
+test('추가 열이 있고 마지막에 양식 없는 행이 있어도 그 위치를 옮기지 않는다', () => {
+  const row = template();
+  row[0].userEnteredValue = {stringValue:'98765432'};
+  const state = fakeSheet([row,[],[]]);
+  state.width = 27;
+  assert.equal(submit(match,'WRITE').row,9);
+  const ops = state.writes[0];
+  assert.ok(!ops.some(o=>o.insertDimension));
+  const copy = ops.find(o=>o.copyPaste).copyPaste;
+  assert.equal(copy.source.startRowIndex,5);
+  assert.equal(copy.destination.startRowIndex,8);
+  assert.equal(copy.destination.endColumnIndex,22);
 });
