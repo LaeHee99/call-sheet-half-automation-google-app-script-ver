@@ -47,7 +47,7 @@ function findRosterTarget_(id, sheet, candidateId) {
   for (let from = first; from <= last; from += 100) {
     const to = Math.min(last, from + 99);
     // 이미 ID가 있는 구간은 생략하되 마지막 양식 행은 확장용으로 확인한다.
-    if (to < last && to - first < ids.length &&
+    if (to < last && to - first + 1 < ids.length &&
         ids.slice(from - first, to - first + 1).every(row => normalizedId_(row[0]))) {
       lastOccupied = to;
       continue;
@@ -60,7 +60,7 @@ function findRosterTarget_(id, sheet, candidateId) {
     for (let i = 0; i < rows.length; i++) {
       const cells = rows[i].values || [];
       const row = from + i;
-      const free = availableRow_(cells);
+      const free = availableRow_(cells) && !normalizedId_((ids[row - first] || [])[0]);
       if (!free) lastOccupied = row;
       if (!preparedRow_(cells)) continue;
       if (free) return { row, cells };

@@ -161,3 +161,11 @@ test('머리글 불일치, 손상된 양식, 잘못된 담당자, 쓰기 오류 
   assert.throws(() => api.submitCandidate(full, 'WRITE'), /전송 실패/);
   assert.equal(second.released, 2);
 });
+
+test('준비된 100행이 꽉 차고 끝에 미설정 행이 있어도 확장 기준을 유지', () => {
+  const rows = Array.from({length:100}, () => template());
+  const state = fakeSheet([...rows, []]);
+  state.ids = rows.map((_,i) => [20000000+i]);
+  assert.equal(api.submitCandidate(full,'WRITE').row,106);
+  assert.equal(state.writes[0][0].insertDimension.range.startIndex,105);
+});
