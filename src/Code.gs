@@ -8,12 +8,6 @@
  * @return {GoogleAppsScript.HTML.HtmlOutput}
  */
 function doGet() {
-  try {
-    requireAccess_();
-  } catch {
-    return HtmlService.createHtmlOutput('접근 권한이 없습니다. 로그인 계정과 ALLOWED_EMAILS 설정을 확인해 주세요.');
-  }
-
   return HtmlService
     .createTemplateFromFile('Index')
     .evaluate()
@@ -44,9 +38,9 @@ function include_(filename) {
  *
  * @return {Object} 동작 모드와 상담 항목
  */
-function getFormOptions() {
+function getFormOptions(token) {
 
-  return { mode: requireAccess_(), fields: getCandidateOptions_(), callFields: callOptions_(),
+  return { mode: requireAccess_(token), fields: getCandidateOptions_(), callFields: callOptions_(),
     serverTime: Date.now() };
 }
 
@@ -55,9 +49,9 @@ function getFormOptions() {
  *
  * @return {Object} 시트 연결 결과
  */
-function checkSheetConnection() {
+function checkSheetConnection(token) {
 
-  requireAccess_();
+  requireAccess_(token);
   const result = checkSheetConnection_();
   callSheet_(SpreadsheetApp.openById(getSpreadsheetId_()));
   result.sheetName = CALL_TAB + ' / ' + result.sheetName;
@@ -66,14 +60,14 @@ function checkSheetConnection() {
 }
 
 // 선택 요청을 받은 시각을 사용한다. 등록할 때 다시 시간을 계산하지 않는다.
-function getCallTime() {
+function getCallTime(token) {
   const selected = new Date();
-  requireAccess_();
+  requireAccess_(token);
   return Utilities.formatDate(selected, 'Asia/Seoul', 'HH:mm');
 }
 
-function submitCandidate(input, expectedMode, requestId) {
-  const mode = requireAccess_();
+function submitCandidate(input, expectedMode, requestId, token) {
+  const mode = requireAccess_(token);
   if (mode !== expectedMode) {
     return { status: 'changed', message: '등록 설정이 변경됐습니다. 새로고침 후 다시 시도해 주세요.' };
   }

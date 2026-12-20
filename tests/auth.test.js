@@ -1,0 +1,123 @@
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const vm = require('node:vm');
+const crypto = require('node:crypto');
+const { JSDOM } = require('jsdom');
+const read = name => fs.readFileSync('src/' + name,'utf8');
+const html = read('Index.html').replace(/<\?!= include_\('(\w+)'\); \?>/g, (_, name) => read(name + '.html'));
+
+function setup() {
+  const props = {APP_PASSWORD:crypto.randomUUID(), REGISTRATION_MODE:'PREVIEW'};
+  const records = new Map();
+  let now = 0;
+  const cache = {
+    get(key) { const v = records.get(key); return v && v.until > now ? v.value : null; },
+    put(key,value,ttl) { records.set(key,{value,until:now+ttl}); },
+    remove(key) { records.delete(key); }
+  };
+  const api = vm.createContext({
+    PropertiesService:{getScriptProperties:()=>({getProperty:k=>props[k] ?? null})},
+    LockService:{getScriptLock:()=>({tryLock:()=>true, releaseLock() {}})},
+    Utilities:{getUuid:crypto.randomUUID, DigestAlgorithm:{}, Charset:{},
+      computeDigest:(_,text)=>crypto.createHash('sha256').update(text).digest(),
+      base64EncodeWebSafe:b=>b.toString('base64url')},
+    CacheService:{getScriptCache:()=>cache}
+  });
+  for (const file of fs.readdirSync('src').filter(f=>f.endsWith('.gs'))) vm.runInContext(read(file),api);
+  return {api,props,advance:seconds=>now+=seconds};
+}
+
+test('비밀번호 설정 시 모든 업무 함수가 인증 전 요청과 잘못된 토큰을 거절한다', () => {
+  const {api,props} = setup();
+  for (const token of [null,props.APP_PASSWORD,'a'.repeat(72),{}]) {
+    for (const method of ['getFormOptions','getCallTime','checkSheetConnection'])
+      assert.throws(()=>api[method](token),/AUTH_REQUIRED/);
+    assert.throws(()=>api.submitCandidate({},'WRITE','',token),/AUTH_REQUIRED/);
+  }
+  props.APP_PASSWORD = 'short';
+  assert.ok(api.loginWithPassword('short').error);
+});
+
+test('비밀번호 변경, 로그아웃, 서버 캐시 만료 시 기존 토큰 거절', () => {
+  const {api,props,advance} = setup();
+  const login = () => api.loginWithPassword(props.APP_PASSWORD).token;
+  const first = login(), second = login();
+  assert.equal(api.getFormOptions(first).mode,'PREVIEW');
+  api.logoutSession(first);
+  assert.throws(()=>api.getFormOptions(first), /AUTH_REQUIRED/);
+  assert.equal(api.getFormOptions(second).mode,'PREVIEW');
+  props.APP_PASSWORD = crypto.randomUUID();
+  assert.throws(()=>api.getFormOptions(second), /AUTH_REQUIRED/);
+  const third = login();
+  advance(21600);
+  assert.throws(()=>api.getFormOptions(third), /AUTH_REQUIRED/);
+});
+
+test('로그인 연속 실패 제한 중 기존 세션 유지, 60초 뒤 새 로그인 허용', () => {
+  const {api,props,advance} = setup();
+  const token = api.loginWithPassword(props.APP_PASSWORD).token;
+  for(let i=0;i<10;i++) assert.ok(api.loginWithPassword('wrong').error);
+  assert.match(api.loginWithPassword(props.APP_PASSWORD).error,/1분/);
+  assert.equal(api.getFormOptions(token).mode,'PREVIEW');
+  advance(61);
+  assert.ok(api.loginWithPassword(props.APP_PASSWORD).token);
+});
+
+test('로그인 화면, 새로고침, 등록 직전 만료와 재인증, 로그아웃', t => {
+  const {api,props,advance} = setup();
+  props.REGISTRATION_MODE='WRITE';
+  const calls = [];
+  const runner = {
+    withSuccessHandler(fn) {this.ok=fn;return this;},
+    withFailureHandler(fn) {this.fail=fn;return this;}
+  };
+  for(const name of ['getFormOptions','loginWithPassword','logoutSession','submitCandidate']) {
+    runner[name]=function(...args) {
+      let result;
+      if (name==='submitCandidate') calls.push(args);
+      try {result=api[name](...args);} catch(e) {return this.fail(e);}
+      if (name!=='logoutSession') this.ok(result);
+    };
+  }
+  function open(token) {
+    const {window:w}=new JSDOM(html,{runScripts:'dangerously',url:'https://example.org',beforeParse(win) {
+      if(token) win.sessionStorage.setItem('callSheet.session.v1',token);
+      win.google={script:{run:runner}};
+      win.confirm=()=>true;
+    }});
+    t.after(()=>w.close());
+    return w;
+  }
+  const w=open();
+  const el=id=>w.document.getElementById(id);
+  const login=pass=>{el('app-password').value=pass;el('login-button').click();};
+  assert.ok(el('workspace').hidden);
+  login('wrong');
+  assert.ok(el('workspace').hidden);
+  login(props.APP_PASSWORD);
+  assert.ok(!el('workspace').hidden);
+  assert.equal(el('app-password').value,'');
+  const token=w.sessionStorage.getItem('callSheet.session.v1');
+  assert.ok(token && !JSON.stringify(w.sessionStorage).includes(props.APP_PASSWORD));
+  assert.equal(open(token).document.getElementById('workspace').hidden,false);
+  el('candidate-id').value='01234567';
+  el('owner').value='가상';
+  for(const [name,value] of [['channel','유선'],['outcome','매칭 희망'],['consent','Y']])
+    w.document.querySelector('input[name="'+name+'"][value="'+value+'"]').click();
+  advance(21600);
+  el('submit').click();
+  assert.ok(el('workspace').hidden);
+  login(props.APP_PASSWORD);
+  assert.equal(el('candidate-id').value,'01234567');
+  assert.equal(calls.length,1);
+  api.saveCandidate_=()=>({status:'created',callRow:7,row:9});
+  el('submit').click();
+  assert.equal(calls[0][2],calls[1][2]);
+  assert.notEqual(calls[0][3],calls[1][3]);
+  assert.equal(el('candidate-id').value,'');
+  el('logout').click();
+  assert.ok(el('workspace').hidden);
+  assert.equal(w.sessionStorage.getItem('callSheet.session.v1'),null);
+  assert.throws(()=>api.getFormOptions(calls[1][3]),/AUTH_REQUIRED/);
+});

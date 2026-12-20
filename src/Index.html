@@ -11,7 +11,19 @@
 
 <body>
 
-  <main class="workspace">
+  <section id="login-panel" class="panel" hidden style="width:min(92%,25rem);margin:12vh auto">
+    <p style="color:var(--brand);font-weight:700">Intalk Care</p>
+    <h1 style="margin:.3rem 0 1.5rem">후보자 콜 등록</h1>
+    <form id="login-form">
+      <label for="app-password">공용 비밀번호</label>
+      <input id="app-password" type="password" required maxlength="128" autocomplete="off"
+        style="min-width:0;border:1px solid var(--line);border-radius:.5rem;padding:.7rem">
+      <button id="login-button" type="submit">접속하기</button>
+      <p id="login-status" role="status" style="color:var(--error)"></p>
+    </form>
+  </section>
+  <p id="opening" role="status" style="text-align:center;margin-top:15vh">접속 확인 중…</p>
+  <main class="workspace" id="workspace" hidden>
 
     <!-- 상단 헤더 -->
     <header class="page-header">
@@ -22,6 +34,7 @@
       </div>
 
       <div class="connection">
+        <button type="button" id="logout" class="text-button" hidden>로그아웃</button>
 
   <!-- 현재 연결 상태 -->
   <span class="badge" id="mode">
