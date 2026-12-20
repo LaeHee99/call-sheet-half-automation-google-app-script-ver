@@ -1,0 +1,25 @@
+<script>
+  // 서버가 잠금을 얻지 못해 쓰기를 시작하지 않은 경우만 자동 재시도한다.
+  // 응답 유실이나 권한 오류는 사용자에게 알리고, 원래 요청 ID를 그대로 보존한다.
+  function submitWithRetry(send, completed, failed, waiting) {
+    const limit = 4;
+    let retries = 0;
+    function attempt() {
+      try {
+        send(response => {
+          if (response.status !== 'busy' || retries === limit) {
+            completed(response);
+            return;
+          }
+          // 같은 시각에 대기한 상담들이 다시 동시에 몰리지 않도록 지연을 분산한다.
+          const delay = Math.round(1000 * 2 ** retries * (1 + Math.random()));
+          waiting(++retries, limit, delay);
+          setTimeout(attempt, delay);
+        }, failed);
+      } catch (error) {
+        failed(error);
+      }
+    }
+    attempt();
+  }
+</script>

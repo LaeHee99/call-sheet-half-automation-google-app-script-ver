@@ -146,3 +146,28 @@ test('자정에 등록 중이면 재시도는 원래 날짜를 쓰고 다음 콜
   sent[1].ok({status:'created',callRow:6});
   assert.equal(el('date').value,'2026-12-21');
 });
+
+test('잠금 대기 중에는 입력을 막고 최초 요청을 최대 네 번 자동 재시도한다', t => {
+  const {el,choose,sent} = page(t);
+  const timers = [];
+  choose('outcome','매칭 희망');
+  choose('consent','Y');
+  el('submit').click();
+  el('submit').ownerDocument.defaultView.setTimeout = (fn, ms) => timers.push({fn, ms});
+  for (let i=0; i<4; i++) {
+    sent[i].ok({status:'busy'});
+    assert.ok(el('submit').disabled);
+    const {fn,ms} = timers.shift();
+    assert.ok(ms >= 1000 * 2**i && ms <= 2000 * 2**i);
+    fn();
+    assert.equal(sent[i+1].id,sent[0].id);
+    assert.deepEqual(sent[i+1].input,sent[0].input);
+  }
+  sent[4].ok({status:'busy'});
+  assert.equal(timers.length,0);
+  assert.equal(el('submit').disabled,false);
+  el('submit').click();
+  assert.equal(sent[5].id,sent[0].id);
+  sent[5].ok({status:'created',callRow:10});
+  assert.equal(el('candidate-id').value,'');
+});

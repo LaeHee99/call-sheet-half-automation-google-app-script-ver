@@ -366,12 +366,14 @@
       }
     }
 
-    try {
-      google.script.run.withSuccessHandler(completed).withFailureHandler(failed)
-        .submitCandidate(input, registrationMode, pending?.id || null);
-    } catch {
-      failed();
-    }
+    const requestId = pending?.id || null;
+    submitWithRetry(
+      (ok, fail) => google.script.run.withSuccessHandler(ok).withFailureHandler(fail)
+        .submitCandidate(input, registrationMode, requestId),
+      completed, failed,
+      (attempt, limit, delay) => showMessage('다른 상담을 등록 중입니다. ' +
+        Math.ceil(delay / 1000) + '초 후 자동 재시도 (' + attempt + '/' + limit + ')')
+    );
   });
 
   discard.addEventListener('click', () => {
