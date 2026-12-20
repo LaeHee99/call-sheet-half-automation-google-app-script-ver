@@ -16,7 +16,7 @@
     <h1 style="margin:.3rem 0 1.5rem">후보자 콜 등록</h1>
     <form id="login-form">
       <label for="app-password">공용 비밀번호</label>
-      <input id="app-password" type="password" required maxlength="128" autocomplete="off"
+      <input id="app-password" type="password" required minlength="4" maxlength="30" autocomplete="off"
         style="min-width:0;border:1px solid var(--line);border-radius:.5rem;padding:.7rem">
       <button id="login-button" type="submit">접속하기</button>
       <p id="login-status" role="status" style="color:var(--error)"></p>

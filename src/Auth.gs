@@ -2,13 +2,16 @@ const SESSION_SECONDS = 6 * 60 * 60;
 
 // 공용 비밀번호는 스크립트 속성에만 둔다. 캐시에는 무작위 세션과 결합한 해시만 저장한다.
 function sessionKey_(password, token) {
-  const bytes = Utilities.computeDigest(Utilities.DigestAlgorithm.SHA_256,
-    password + ':' + token, Utilities.Charset.UTF_8);
+  const bytes = Utilities.computeDigest(
+    Utilities.DigestAlgorithm.SHA_256,
+    password + ':' + token,
+    Utilities.Charset.UTF_8
+  );
   return 'login.v1.' + Utilities.base64EncodeWebSafe(bytes);
 }
 
 function passwordValid_(password) {
-  return typeof password === 'string' && password.trim().length >= 4 && password.length <= 128;
+  return typeof password === 'string' && password.trim().length >= 4 && password.length <= 30;
 }
 
 // 익명 웹 앱에는 검증된 직원 식별자가 없다. 브라우저별 제한은 편의 기능이며
@@ -17,14 +20,16 @@ function loginWithPassword(value, browserId) {
   const password = PropertiesService.getScriptProperties().getProperty('APP_PASSWORD');
   if (!passwordValid_(password)) return { error: '관리자에게 접속 설정 확인을 요청해 주세요.' };
   const cache = CacheService.getScriptCache();
-  const browser = typeof browserId === 'string' && /^[a-f0-9]{32}$/.test(browserId)
-    ? browserId : 'unknown';
+  const browser =
+    typeof browserId === 'string' && /^[a-f0-9]{32}$/.test(browserId) ? browserId : 'unknown';
   const local = 'login.browser.v2.' + browser;
   const global = 'login.total.v2';
 
   function limit(counts) {
-    if (Number(counts[global]) >= 50) return { error: '전체 로그인 시도가 많습니다. 1분 후 다시 시도해 주세요.' };
-    if (Number(counts[local]) >= 5) return { error: '이 브라우저에서 5회 실패했습니다. 1분 후 다시 시도해 주세요.' };
+    if (Number(counts[global]) >= 50)
+      return { error: '전체 로그인 시도가 많습니다. 1분 후 다시 시도해 주세요.' };
+    if (Number(counts[local]) >= 5)
+      return { error: '이 브라우저에서 5회 실패했습니다. 1분 후 다시 시도해 주세요.' };
     return null;
   }
 
@@ -51,7 +56,11 @@ function loginWithPassword(value, browserId) {
   // 한 브라우저의 로그인 성공이 전체 실패 집계를 해제하면 안 된다.
   cache.remove(local);
   const token = Utilities.getUuid() + Utilities.getUuid();
-  cache.put(sessionKey_(password, token), String(Date.now() + SESSION_SECONDS * 1000), SESSION_SECONDS);
+  cache.put(
+    sessionKey_(password, token),
+    String(Date.now() + SESSION_SECONDS * 1000),
+    SESSION_SECONDS
+  );
   return { token };
 }
 
@@ -99,7 +108,9 @@ function checkSession(token, idleMs) {
   } else {
     // 기존 개인 개발 프로젝트에서만 사용하는 이메일 인증 방식.
     const allowed = (properties.getProperty('ALLOWED_EMAILS') || '')
-      .toLowerCase().split(/[,;\s]+/).filter(Boolean);
+      .toLowerCase()
+      .split(/[,;\s]+/)
+      .filter(Boolean);
     const email = (Session.getActiveUser().getEmail() || '').trim().toLowerCase();
     if (!email || !allowed.includes(email)) throw new Error('접근 권한이 없습니다.');
   }

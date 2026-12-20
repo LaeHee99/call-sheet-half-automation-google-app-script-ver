@@ -7,8 +7,11 @@ const { JSDOM } = require('jsdom');
 const read = name => fs.readFileSync('src/' + name,'utf8');
 const html = read('Index.html').replace(/<\?!= include_\('(\w+)'\); \?>/g, (_, name) => read(name + '.html'));
 
+// 테스트용 비밀번호는 운영 정책인 4~30자 범위에서 만든다.
+function testPassword() { return crypto.randomBytes(12).toString('hex'); }
+
 function setup() {
-  const props = {APP_PASSWORD:crypto.randomUUID(), REGISTRATION_MODE:'PREVIEW'};
+  const props = {APP_PASSWORD:testPassword(), REGISTRATION_MODE:'PREVIEW'};
   const records = new Map();
   let now = 0;
   const cache = {
@@ -39,13 +42,13 @@ test('비밀번호 설정 시 모든 업무 함수가 인증 전 요청과 잘�
   }
 });
 
-test('공용 비밀번호는 앞뒤 공백 제외 최소 4자, 전체 최대 128자이며 선행 0을 유지한다', () => {
+test('공용 비밀번호는 앞뒤 공백 제외 최소 4자, 전체 최대 30자이며 선행 0을 유지한다', () => {
   const {api,props}=setup();
-  for (const password of ['123',' 123 ', '    ', 'x'.repeat(129)]) {
+  for (const password of ['123',' 123 ', '    ', 'x'.repeat(31)]) {
     props.APP_PASSWORD=password;
     assert.ok(api.loginWithPassword(password).error);
   }
-  for (const password of ['0123','가나다라','x'.repeat(128)]) {
+  for (const password of ['0123','가나다라','x'.repeat(30)]) {
     props.APP_PASSWORD=password;
     const {token}=api.loginWithPassword(password);
     assert.ok(token);
@@ -61,7 +64,7 @@ test('비밀번호 변경, 로그아웃, 서버 캐시 만료 시 기존 토큰 
   api.logoutSession(first);
   assert.throws(()=>api.getFormOptions(first), /AUTH_REQUIRED/);
   assert.equal(api.getFormOptions(second).mode,'PREVIEW');
-  props.APP_PASSWORD = crypto.randomUUID();
+  props.APP_PASSWORD = testPassword();
   assert.throws(()=>api.getFormOptions(second), /AUTH_REQUIRED/);
   const third = login();
   advance(21600);
@@ -121,6 +124,8 @@ test('로그인 화면, 새로고침, 등록 직전 만료와 재인증, 로그�
   const el=id=>w.document.getElementById(id);
   const login=pass=>{el('app-password').value=pass;el('login-button').click();};
   assert.ok(el('workspace').hidden);
+  assert.equal(el('app-password').minLength,4);
+  assert.equal(el('app-password').maxLength,30);
   login('wrong');
   assert.ok(el('workspace').hidden);
   login(props.APP_PASSWORD);
@@ -231,7 +236,7 @@ test('새로고침은 남은 시간만 사용하고 절전 복귀와 타이머 �
   now+=6000;
   w.dispatchEvent(new w.Event('focus'));
   assert.equal(el('workspace').hidden,false);
-  props.APP_PASSWORD=crypto.randomUUID();
+  props.APP_PASSWORD=testPassword();
   poll();
   assert.ok(el('workspace').hidden);
   unlock();
