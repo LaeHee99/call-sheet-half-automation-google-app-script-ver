@@ -1,3 +1,5 @@
+const SESSION_SECONDS = 6 * 60 * 60;
+
 // 공용 비밀번호는 스크립트 속성에만 둔다. 캐시에는 무작위 세션과 결합한 해시만 저장한다.
 function sessionKey_(password, token) {
   const bytes = Utilities.computeDigest(Utilities.DigestAlgorithm.SHA_256,
@@ -49,15 +51,18 @@ function loginWithPassword(value, browserId) {
   // 한 브라우저의 로그인 성공이 전체 실패 집계를 해제하면 안 된다.
   cache.remove(local);
   const token = Utilities.getUuid() + Utilities.getUuid();
-  const ttl = 6 * 60 * 60;
-  cache.put(sessionKey_(password, token), String(Date.now() + ttl * 1000), ttl);
+  cache.put(sessionKey_(password, token), String(Date.now() + SESSION_SECONDS * 1000), SESSION_SECONDS);
   return { token };
 }
 
 function logoutSession(token) {
   const password = PropertiesService.getScriptProperties().getProperty('APP_PASSWORD');
   if (password && typeof token === 'string' && token.length === 72) {
-    CacheService.getScriptCache().remove(sessionKey_(password, token));
+    const cache = CacheService.getScriptCache();
+    const key = sessionKey_(password, token);
+    // 진행 중이던 연장 요청이 늦게 도착해도 로그아웃한 토큰으로 다시 접근할 수 없게 한다.
+    cache.put(key + '.revoked', '1', SESSION_SECONDS);
+    cache.remove(key);
   }
 }
 
@@ -67,7 +72,7 @@ function requireAccess_(token) {
   return checkSession(token).mode;
 }
 
-function checkSession(token) {
+function checkSession(token, idleMs) {
   let expiresAt = null;
   const properties = PropertiesService.getScriptProperties();
   const password = properties.getProperty('APP_PASSWORD');
@@ -75,8 +80,22 @@ function checkSession(token) {
     if (!passwordValid_(password) || typeof token !== 'string' || token.length !== 72) {
       throw new Error('AUTH_REQUIRED');
     }
-    expiresAt = Number(CacheService.getScriptCache().get(sessionKey_(password, token)));
-    if (!Number.isFinite(expiresAt) || expiresAt <= Date.now()) throw new Error('AUTH_REQUIRED');
+    const key = sessionKey_(password, token);
+    const cache = CacheService.getScriptCache();
+    const state = cache.getAll([key, key + '.revoked']);
+    expiresAt = Number(state[key]);
+    const now = Date.now();
+    if (state[key + '.revoked'] || !Number.isFinite(expiresAt) || expiresAt <= now) {
+      throw new Error('AUTH_REQUIRED');
+    }
+    // 단순 조회에는 idleMs가 없다. 연장 시에도 서버 시계 기준 최대 6시간을 넘기지 않는다.
+    if (Number.isFinite(idleMs) && idleMs >= 0 && idleMs < SESSION_SECONDS * 1000) {
+      const next = now + SESSION_SECONDS * 1000 - Math.floor(idleMs);
+      if (next > expiresAt) {
+        expiresAt = next;
+        cache.put(key, String(next), Math.ceil((next - now) / 1000));
+      }
+    }
   } else {
     // 기존 개인 개발 프로젝트에서만 사용하는 이메일 인증 방식.
     const allowed = (properties.getProperty('ALLOWED_EMAILS') || '')

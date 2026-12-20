@@ -156,6 +156,7 @@ test('새로고침은 남은 시간만 사용하고 절전 복귀와 타이머 �
   now+=21600000-1000;
   const timers=new Map();
   let poll;
+  let checks=0;
   const runner={
     withSuccessHandler(fn){this.ok=fn;return this;},
     withFailureHandler(fn){this.fail=fn;return this;}
@@ -163,6 +164,7 @@ test('새로고침은 남은 시간만 사용하고 절전 복귀와 타이머 �
   for(const method of ['getFormOptions','loginWithPassword','checkSession']) {
     runner[method]=function(...args) {
       let response;
+      if (method==='checkSession') checks++;
       try { response=api[method](...args); } catch(e) {return this.fail(e);}
       this.ok(response);
     };
@@ -197,8 +199,50 @@ test('새로고침은 남은 시간만 사용하고 절전 복귀와 타이머 �
   w.dispatchEvent(new w.Event('focus'));
   assert.ok(el('workspace').hidden);
   unlock();
+  // 타이핑 100회에도 기존 5분 점검 한 번에 마지막 입력만 반영한다.
+  const typed=()=>el('conditions').dispatchEvent(new w.Event('input',{bubbles:true}));
+  const before=checks;
+  now+=120000;
+  for(let i=0;i<100;i++) typed();
+  const lastInput=now;
+  assert.equal(checks,before);
+  now+=180000;
+  poll();
+  assert.equal(checks,before+1);
+  assert.ok(timers.has(21600000-180000));
+  now+=300000;
+  poll();
+  assert.ok(timers.has(lastInput+21600000-now));
+  now=lastInput+21600000-5000;
+  typed();
+  assert.ok(timers.has(21600000));
+  now+=6000;
+  w.dispatchEvent(new w.Event('focus'));
+  assert.equal(el('workspace').hidden,false);
   props.APP_PASSWORD=crypto.randomUUID();
   poll();
   assert.ok(el('workspace').hidden);
   unlock();
+});
+
+test('유효한 세션만 최근 입력 기준으로 연장하고 단순 조회와 만료 토큰은 연장하지 않는다', () => {
+  const {api,props,advance}=setup();
+  let now=Date.parse('2026-12-20T00:00:00Z');
+  api.Date={now:()=>now};
+  const tick=seconds=>{advance(seconds);now+=seconds*1000;};
+  const token=api.loginWithPassword(props.APP_PASSWORD).token;
+  const original=api.checkSession(token).expiresAt;
+  tick(18000);
+  for(const idle of [null,undefined,-1,Infinity,'0',21600000]) {
+    assert.equal(api.checkSession(token,idle).expiresAt,original);
+  }
+  const renewed=api.checkSession(token,120000).expiresAt;
+  assert.equal(renewed,now+21600000-120000);
+  tick(3600);
+  assert.equal(api.getFormOptions(token).expiresAt,renewed);
+  tick(17880);
+  assert.throws(()=>api.checkSession(token,0),/AUTH_REQUIRED/);
+  const another=api.loginWithPassword(props.APP_PASSWORD).token;
+  api.logoutSession(another);
+  assert.throws(()=>api.checkSession(another,0),/AUTH_REQUIRED/);
 });
