@@ -177,6 +177,7 @@ test('매칭 희망을 펼칠 때만 월수입 선택지가 보이는 최소 위
   const w = el('matching').ownerDocument.defaultView;
   const frames = [], moves = [];
   w.requestAnimationFrame = callback => frames.push(callback);
+  w.cancelAnimationFrame = () => {};
   w.innerHeight = 700;
   w.scrollY = 100;
   w.scrollTo = ({top}) => { moves.push(top); w.scrollY=top; };
@@ -186,6 +187,14 @@ test('매칭 희망을 펼칠 때만 월수입 선택지가 보이는 최소 위
   choose('outcome','매칭 희망');
   frames.shift()();
   assert.deepEqual(moves,[]); // 이미 전부 보이는 화면
+  w.scrollY = 1580;
+  w.dispatchEvent(new w.Event('scroll'));
+  assert.deepEqual(moves,[100]); // 첫 화면이 그려진 뒤 브라우저가 하단으로 이동
+  w.dispatchEvent(new w.WheelEvent('wheel'));
+  w.scrollY = 500;
+  w.dispatchEvent(new w.Event('scroll'));
+  assert.deepEqual(moves,[100]); // 사용자가 내린 경우에는 간섭하지 않는다.
+  w.scrollY = 100;
   type('conditions','재택 희망');
   assert.equal(frames.length,0);
   choose('outcome','거절');
@@ -193,10 +202,10 @@ test('매칭 희망을 펼칠 때만 월수입 선택지가 보이는 최소 위
   choose('outcome','매칭 희망');
   w.scrollY = 1600; // 브라우저가 하단으로 이동한 상황
   frames.shift()();
-  assert.deepEqual(moves,[202]);
+  assert.deepEqual(moves,[100,202]);
   choose('outcome','거절');
   choose('outcome','매칭 희망');
   choose('outcome','거절');
   frames.shift()();
-  assert.deepEqual(moves,[202]); // 다음 프레임 전에 접은 경우
+  assert.deepEqual(moves,[100,202]); // 다음 프레임 전에 접은 경우
 });

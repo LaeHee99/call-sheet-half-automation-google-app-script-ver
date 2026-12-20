@@ -712,33 +712,66 @@
     }
   });
 
-  // 아래쪽 등록 버튼을 기준으로 브라우저가 스크롤을 보정하지 않도록 한다.
+  // 펼쳐지는 폼 하단이 브라우저의 스크롤 기준점이 되지 않도록 한다.
   form.style.overflowAnchor = 'none';
+  let stopReveal = () => {};
 
   function revealEarnings(previousTop) {
+    stopReveal();
     if (!window.requestAnimationFrame) return;
-    window.requestAnimationFrame(() => {
-      if (byId('workspace').hidden || byId('matching').hidden ||
-          field('outcome').value !== '매칭 희망') return;
-      const earnings = form.querySelector('[data-choice-field="earnings"]');
+    const earnings = form.querySelector('[data-choice-field="earnings"]');
+    const matching = byId('matching');
+    const events = ['wheel', 'touchmove', 'pointerdown', 'keydown'];
+    let frame = 0;
+    let finished = false;
+    const timeout = setTimeout(stop, 1000);
+
+    // 사용자가 다시 조작하는 순간부터는 자동 보정이 사용자 스크롤을 방해하지 않는다.
+    function stop() {
+      if (finished) return;
+      finished = true;
+      clearTimeout(timeout);
+      if (frame) window.cancelAnimationFrame(frame);
+      for (const event of events) window.removeEventListener(event, stop, true);
+      window.removeEventListener('scroll', align);
+      window.removeEventListener('resize', align);
+      stopReveal = () => {};
+    }
+
+    function align() {
+      if (finished) return;
+      if (byId('workspace').hidden || matching.hidden ||
+          field('outcome').value !== '매칭 희망') return stop();
+
       const rect = earnings.getBoundingClientRect();
       if (!rect.height) return;
       const current = window.scrollY;
-      const bottom = current + rect.bottom;
-      // 펼치기 전 위치에서 버튼이 전부 보이면 그대로 유지한다.
-      // 작은 화면에서도 첫 선택지와 제목을 지나쳐 내려가지 않는다.
       const height = window.innerHeight;
+      const top = current + rect.top;
+      const bottom = current + rect.bottom;
+      // 선택 직전 위치를 기준으로 월수입 버튼이 가려지는 만큼만 움직인다.
       const target = bottom <= previousTop + height ? previousTop :
-        Math.max(previousTop, Math.min(current + rect.top - 12, bottom - height + 12));
+        Math.max(previousTop, Math.min(top - 12, bottom - height + 12));
       if (Math.abs(current - target) >= 1) {
         window.scrollTo({ top: target, behavior: 'instant' });
       }
+    }
+
+    stopReveal = stop;
+    for (const event of events) window.addEventListener(event, stop, { capture: true, passive: true });
+    // iframe 레이아웃이 첫 프레임 뒤에 바뀌는 경우에도 아래로 밀린 위치를 복원한다.
+    window.addEventListener('scroll', align, { passive: true });
+    window.addEventListener('resize', align);
+    frame = window.requestAnimationFrame(() => {
+      frame = 0;
+      align();
     });
   }
 
   form.addEventListener('input', event => {
     if (!registrationMode) return;
     const { name, value } = event.target;
+    stopReveal();
     const openingMatch = name === 'outcome' && value === '매칭 희망' && byId('matching').hidden;
     const previousTop = window.scrollY;
     const contact = field('contact');
@@ -766,6 +799,7 @@
   });
 
   form.addEventListener('reset', () => {
+    stopReveal();
     cancelTime();
     drafts.clear();
     draftKey = '';
