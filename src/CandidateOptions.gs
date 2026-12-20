@@ -145,7 +145,7 @@ function getCandidateOptions_() {
     // T열 - 미팅 가능 시간
     {
       key: 'meeting',
-      label: '미팅 가능 시간',
+      label: '미팅 편한 시간',
       column: 20,
       type: 'text',
       required: false,
@@ -155,7 +155,7 @@ function getCandidateOptions_() {
     // S열 - 연락 가능 시간
     {
       key: 'phone',
-      label: '연락 가능 시간',
+      label: '연락 편한 시간',
       column: 19,
       type: 'text',
       required: false,

@@ -56,6 +56,43 @@ test('글자 수 경계와 여러 줄 입력', () => {
 const baseCall = { candidateId:'01234567', owner:'가상', date:'2026-12-19', channel:'유선', contact:'연결' };
 const match = { ...baseCall, ...full, outcome:'매칭 희망' };
 
+// 운영 시트의 머리글 표기가 다를 때를 격리된 서버 환경에서 재현한다.
+function withHeader(header) {
+  const context = vm.createContext({});
+  for (const file of fs.readdirSync('src').filter(file => file.endsWith('.gs'))) {
+    let source = fs.readFileSync('src/' + file, 'utf8');
+    if (file === 'SheetService.gs') {
+      source = source.replace("'후보자 ID', // A", JSON.stringify(header) + ', // A');
+    }
+    vm.runInContext(source, context, { filename: file });
+  }
+  context.requireAccess_ = () => 'PREVIEW';
+  return context;
+}
+
+test('명부 머리글의 공백과 줄바꿈 차이는 검증 및 열 매핑에서 동일하게 허용한다', () => {
+  for (const header of ['후보자ID', '후보자  ID', '후보자\nID']) {
+    const context = withHeader(header);
+    const preview = context.submitCandidate(match, 'PREVIEW', null, null);
+    assert.equal(preview.status, 'preview');
+    assert.equal(preview.cells.length, 17);
+    assert.equal(preview.cells[0].column, 1);
+    assert.equal(preview.cells[0].value, '01234567');
+    assert.equal(preview.cells.find(c => c.letter === 'S').label, '연락 편한 시간');
+    assert.equal(preview.cells.find(c => c.letter === 'T').label, '미팅 편한 시간');
+  }
+});
+
+test('실제 머리글이 다르면 대상 열과 기대 항목을 화면에 반환한다', () => {
+  const context = withHeader('이름');
+  const preview = context.submitCandidate(match, 'PREVIEW', null, null);
+  assert.equal(preview.status, 'invalid');
+  assert.match(preview.errors.form, /A열 머리글 불일치.*이름.*후보자 ID/);
+  context.requireAccess_ = () => 'WRITE';
+  const write = context.submitCandidate(match, 'WRITE', 'a'.repeat(32), null);
+  assert.equal(write.status, 'invalid'); // 시트 저장 진입 전 중단
+});
+
 function logTemplate() {
   const row = Array.from({length:21}, () => ({}));
   for (const c of [4,16,17,18,19,20,21]) row[c-1].userEnteredValue = {formulaValue:'=A6'};

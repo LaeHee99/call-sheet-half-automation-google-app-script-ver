@@ -70,7 +70,16 @@ function submitCandidate(input, expectedMode, requestId, token) {
   if (mode !== expectedMode) {
     return { status: 'changed', message: '등록 설정이 변경됐습니다. 새로고침 후 다시 시도해 주세요.' };
   }
-  const checked = validateCall_(input);
+  let checked;
+  try {
+    checked = validateCall_(input);
+  } catch (error) {
+    // 명부 설정 오류는 화면에 원인과 열 번호를 표시한다.
+    if (error.name === 'SheetMappingError') {
+      return { status: 'invalid', errors: { form: error.message } };
+    }
+    throw error;
+  }
   if (checked.errors) return { status: 'invalid', errors: checked.errors };
   const { history, roster } = checked;
   if (mode === 'PREVIEW') return { status: 'preview', cells: roster, history };
