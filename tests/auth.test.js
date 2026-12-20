@@ -37,8 +37,20 @@ test('비밀번호 설정 시 모든 업무 함수가 인증 전 요청과 잘�
       assert.throws(()=>api[method](token),/AUTH_REQUIRED/);
     assert.throws(()=>api.submitCandidate({},'WRITE','',token),/AUTH_REQUIRED/);
   }
-  props.APP_PASSWORD = 'short';
-  assert.ok(api.loginWithPassword('short').error);
+});
+
+test('공용 비밀번호는 앞뒤 공백 제외 최소 4자, 전체 최대 128자이며 선행 0을 유지한다', () => {
+  const {api,props}=setup();
+  for (const password of ['123',' 123 ', '    ', 'x'.repeat(129)]) {
+    props.APP_PASSWORD=password;
+    assert.ok(api.loginWithPassword(password).error);
+  }
+  for (const password of ['0123','가나다라','x'.repeat(128)]) {
+    props.APP_PASSWORD=password;
+    const {token}=api.loginWithPassword(password);
+    assert.ok(token);
+    assert.equal(api.getFormOptions(token).mode,'PREVIEW');
+  }
 });
 
 test('비밀번호 변경, 로그아웃, 서버 캐시 만료 시 기존 토큰 거절', () => {

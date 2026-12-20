@@ -8,7 +8,7 @@ function sessionKey_(password, token) {
 }
 
 function passwordValid_(password) {
-  return typeof password === 'string' && password.trim().length >= 12 && password.length <= 128;
+  return typeof password === 'string' && password.trim().length >= 4 && password.length <= 128;
 }
 
 // 익명 웹 앱에는 검증된 직원 식별자가 없다. 브라우저별 제한은 편의 기능이며
