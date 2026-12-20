@@ -171,3 +171,32 @@ test('잠금 대기 중에는 입력을 막고 최초 요청을 최대 네 번 �
   sent[5].ok({status:'created',callRow:10});
   assert.equal(el('candidate-id').value,'');
 });
+
+test('매칭 희망을 펼칠 때만 월수입 선택지가 보이는 최소 위치로 보정한다', t => {
+  const {el,choose,type} = page(t);
+  const w = el('matching').ownerDocument.defaultView;
+  const frames = [], moves = [];
+  w.requestAnimationFrame = callback => frames.push(callback);
+  w.innerHeight = 700;
+  w.scrollY = 100;
+  w.scrollTo = ({top}) => { moves.push(top); w.scrollY=top; };
+  const earnings = el('matching').querySelector('[data-choice-field="earnings"]');
+  let bottom = 780;
+  earnings.getBoundingClientRect = () => ({top:bottom-w.scrollY-110,bottom:bottom-w.scrollY,height:110});
+  choose('outcome','매칭 희망');
+  frames.shift()();
+  assert.deepEqual(moves,[]); // 이미 전부 보이는 화면
+  type('conditions','재택 희망');
+  assert.equal(frames.length,0);
+  choose('outcome','거절');
+  bottom = 890;
+  choose('outcome','매칭 희망');
+  w.scrollY = 1600; // 브라우저가 하단으로 이동한 상황
+  frames.shift()();
+  assert.deepEqual(moves,[202]);
+  choose('outcome','거절');
+  choose('outcome','매칭 희망');
+  choose('outcome','거절');
+  frames.shift()();
+  assert.deepEqual(moves,[202]); // 다음 프레임 전에 접은 경우
+});

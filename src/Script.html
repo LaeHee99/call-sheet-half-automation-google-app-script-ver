@@ -712,9 +712,35 @@
     }
   });
 
+  // 아래쪽 등록 버튼을 기준으로 브라우저가 스크롤을 보정하지 않도록 한다.
+  form.style.overflowAnchor = 'none';
+
+  function revealEarnings(previousTop) {
+    if (!window.requestAnimationFrame) return;
+    window.requestAnimationFrame(() => {
+      if (byId('workspace').hidden || byId('matching').hidden ||
+          field('outcome').value !== '매칭 희망') return;
+      const earnings = form.querySelector('[data-choice-field="earnings"]');
+      const rect = earnings.getBoundingClientRect();
+      if (!rect.height) return;
+      const current = window.scrollY;
+      const bottom = current + rect.bottom;
+      // 펼치기 전 위치에서 버튼이 전부 보이면 그대로 유지한다.
+      // 작은 화면에서도 첫 선택지와 제목을 지나쳐 내려가지 않는다.
+      const height = window.innerHeight;
+      const target = bottom <= previousTop + height ? previousTop :
+        Math.max(previousTop, Math.min(current + rect.top - 12, bottom - height + 12));
+      if (Math.abs(current - target) >= 1) {
+        window.scrollTo({ top: target, behavior: 'instant' });
+      }
+    });
+  }
+
   form.addEventListener('input', event => {
     if (!registrationMode) return;
     const { name, value } = event.target;
+    const openingMatch = name === 'outcome' && value === '매칭 희망' && byId('matching').hidden;
+    const previousTop = window.scrollY;
     const contact = field('contact');
     const outcome = field('outcome');
     if (name === 'contact' || name === 'outcome') {
@@ -736,6 +762,7 @@
       updateChannel();
     }
     syncSections();
+    if (openingMatch) revealEarnings(previousTop);
   });
 
   form.addEventListener('reset', () => {
