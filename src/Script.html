@@ -64,6 +64,20 @@
     }).getFormOptions(accessToken);
   }
 
+  // 로그인 제한용 난수만 브라우저에 공유한다. 인증 토큰은 계속 탭 단위다.
+  function loginBrowserId() {
+    const key = 'callSheet.browser.v1';
+    try {
+      const saved = localStorage.getItem(key);
+      if (saved && /^[a-f0-9]{32}$/.test(saved)) return saved;
+    } catch {}
+    const bytes = crypto.getRandomValues(new Uint8Array(16));
+    const id = Array.from(bytes, n => n.toString(16).padStart(2, '0')).join('');
+    try { localStorage.setItem(key, id); } catch {}
+    return id;
+  }
+  const browserId = loginBrowserId();
+
   function bindLogin() {
     byId('login-form').addEventListener('submit', event => {
       event.preventDefault();
@@ -78,7 +92,7 @@
         rememberToken(response.token);
         initialize();
       }).withFailureHandler(() => showLogin('접속에 실패했습니다. 다시 시도해 주세요.'))
-        .loginWithPassword(password);
+        .loginWithPassword(password, browserId);
     });
 
     byId('logout').addEventListener('click', () => {

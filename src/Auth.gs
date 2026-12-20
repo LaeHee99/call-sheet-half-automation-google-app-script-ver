@@ -9,28 +9,45 @@ function passwordValid_(password) {
   return typeof password === 'string' && password.trim().length >= 12 && password.length <= 128;
 }
 
-// 실패 횟수는 전체 직원이 공유한다. 성공한 세션의 등록은 로그인 제한과 무관하다.
-function loginWithPassword(value) {
+// 익명 웹 앱에는 검증된 직원 식별자가 없다. 브라우저별 제한은 편의 기능이며
+// 저장소 초기화나 여러 브라우저에 대비해 프로젝트 전체에도 별도 상한을 둔다.
+function loginWithPassword(value, browserId) {
   const password = PropertiesService.getScriptProperties().getProperty('APP_PASSWORD');
   if (!passwordValid_(password)) return { error: '관리자에게 접속 설정 확인을 요청해 주세요.' };
   const cache = CacheService.getScriptCache();
-  const key = 'login.failures.v1';
-  const blocked = { error: '로그인 시도가 많습니다. 1분 후 다시 시도해 주세요.' };
-  if (Number(cache.get(key)) >= 10) return blocked;
+  const browser = typeof browserId === 'string' && /^[a-f0-9]{32}$/.test(browserId)
+    ? browserId : 'unknown';
+  const local = 'login.browser.v2.' + browser;
+  const global = 'login.total.v2';
+
+  function limit(counts) {
+    if (Number(counts[global]) >= 50) return { error: '전체 로그인 시도가 많습니다. 1분 후 다시 시도해 주세요.' };
+    if (Number(counts[local]) >= 5) return { error: '이 브라우저에서 5회 실패했습니다. 1분 후 다시 시도해 주세요.' };
+    return null;
+  }
+
+  const blocked = limit(cache.getAll([local, global]));
+  if (blocked) return blocked;
   if (typeof value !== 'string' || value !== password) {
-    // 동시에 들어온 실패 요청이 같은 횟수를 덮어쓰지 않도록 짧게 잠근다.
+    // 같은 실패를 동시에 집계할 때만 등록과 공유하는 잠금을 짧게 사용한다.
     const lock = LockService.getScriptLock();
-    if (!lock.tryLock(500)) return blocked;
+    if (!lock.tryLock(500)) return { error: '잠시 후 다시 시도해 주세요.' };
     try {
-      const count = Number(cache.get(key)) || 0;
-      if (count >= 10) return blocked;
-      cache.put(key, String(count + 1), 60);
+      const counts = cache.getAll([local, global]);
+      const waiting = limit(counts);
+      if (waiting) return waiting;
+      const next = {};
+      next[local] = String(Number(counts[local] || 0) + 1);
+      next[global] = String(Number(counts[global] || 0) + 1);
+      cache.putAll(next, 60);
+      return limit(next) || { error: '공용 비밀번호를 확인해 주세요.' };
     } finally {
       lock.releaseLock();
     }
-    return { error: '공용 비밀번호를 확인해 주세요.' };
   }
 
+  // 한 브라우저의 로그인 성공이 전체 실패 집계를 해제하면 안 된다.
+  cache.remove(local);
   const token = Utilities.getUuid() + Utilities.getUuid();
   cache.put(sessionKey_(password, token), 'active', 21600);
   return { token };

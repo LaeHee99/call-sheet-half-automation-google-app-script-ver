@@ -12,6 +12,8 @@ function setup() {
   const records = new Map();
   let now = 0;
   const cache = {
+    getAll(keys) { return Object.fromEntries(keys.map(k=>[k,this.get(k)])); },
+    putAll(values,ttl) { for(const [k,v] of Object.entries(values)) this.put(k,v,ttl); },
     get(key) { const v = records.get(key); return v && v.until > now ? v.value : null; },
     put(key,value,ttl) { records.set(key,{value,until:now+ttl}); },
     remove(key) { records.delete(key); }
@@ -54,14 +56,28 @@ test('비밀번호 변경, 로그아웃, 서버 캐시 만료 시 기존 토큰 
   assert.throws(()=>api.getFormOptions(third), /AUTH_REQUIRED/);
 });
 
-test('로그인 연속 실패 제한 중 기존 세션 유지, 60초 뒤 새 로그인 허용', () => {
+test('한 브라우저 5회 실패가 다른 직원의 접속과 기존 세션을 막지 않는다', () => {
   const {api,props,advance} = setup();
-  const token = api.loginWithPassword(props.APP_PASSWORD).token;
-  for(let i=0;i<10;i++) assert.ok(api.loginWithPassword('wrong').error);
-  assert.match(api.loginWithPassword(props.APP_PASSWORD).error,/1분/);
+  const a='a'.repeat(32), b='b'.repeat(32);
+  const token = api.loginWithPassword(props.APP_PASSWORD,a).token;
+  for(let i=0;i<5;i++) assert.ok(api.loginWithPassword('wrong',a).error);
+  assert.match(api.loginWithPassword(props.APP_PASSWORD,a).error,/브라우저/);
+  assert.ok(api.loginWithPassword(props.APP_PASSWORD,b).token);
   assert.equal(api.getFormOptions(token).mode,'PREVIEW');
   advance(61);
-  assert.ok(api.loginWithPassword(props.APP_PASSWORD).token);
+  assert.ok(api.loginWithPassword(props.APP_PASSWORD,a).token);
+});
+
+test('로그인 성공 시 해당 브라우저만 초기화하고 전체 50회 제한은 유지한다', () => {
+  const {api,props,advance} = setup();
+  const id='b'.repeat(32);
+  for(let i=0;i<4;i++) api.loginWithPassword('wrong',id);
+  assert.ok(api.loginWithPassword(props.APP_PASSWORD,id).token);
+  assert.doesNotMatch(api.loginWithPassword('wrong',id).error,/브라우저/);
+  for(let i=0;i<45;i++) api.loginWithPassword('wrong',i.toString(16).padStart(32,'0'));
+  assert.match(api.loginWithPassword(props.APP_PASSWORD,'c'.repeat(32)).error,/전체/);
+  advance(61);
+  assert.ok(api.loginWithPassword(props.APP_PASSWORD,id).token);
 });
 
 test('로그인 화면, 새로고침, 등록 직전 만료와 재인증, 로그아웃', t => {
