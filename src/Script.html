@@ -51,6 +51,10 @@
         showLogin('저장 설정이 변경되었습니다. 페이지를 새로고침해 주세요.');
         return;
       }
+      if (resetDateOnLogin) {
+        refreshCallDate(options.serverTime);
+        resetDateOnLogin = false;
+      }
       byId('login-panel').hidden = true;
       byId('opening').hidden = true;
       byId('workspace').hidden = false;
@@ -81,6 +85,9 @@
       if (sending || !confirm('입력 중인 내용을 지우고 로그아웃할까요?')) return;
       const token = accessToken;
       pending = null;
+      // 명시적 로그아웃만 수동 선택한 날짜를 지운다. 재인증은 상담을 이어간다.
+      resetDateOnLogin = true;
+      field('date').defaultValue = '';
       field('owner').defaultValue = '';
       try { sessionStorage.removeItem('callSheet.owner'); } catch {}
       form.reset();
@@ -445,15 +452,20 @@
   });
 
   // 서버 시각에 경과 시간만 더한다. PC의 시간대와 무관하게 한국 자정에 갱신한다.
+  let resetDateOnLogin = false;
   let refreshCallDate = () => {};
   function setupCallDate(serverTime) {
     const control = field('date');
-    const offset = serverTime - Date.now();
+    let offset = serverTime - Date.now();
     const korea = 9 * 60 * 60 * 1000;
     const dayMs = 24 * 60 * 60 * 1000;
     let day = '';
     let timer;
-    refreshCallDate = () => {
+    refreshCallDate = newServerTime => {
+      if (Number.isFinite(newServerTime)) {
+        offset = newServerTime - Date.now();
+        day = '';
+      }
       if (pending || sending) return; // 처리 중인 기록과 재시도 원본은 변경하지 않는다.
       const now = Date.now() + offset + korea;
       const today = new Date(now).toISOString().slice(0, 10);

@@ -103,6 +103,9 @@ test('로그인 화면, 새로고침, 등록 직전 만료와 재인증, 로그�
   assert.equal(open(token).document.getElementById('workspace').hidden,false);
   el('candidate-id').value='01234567';
   el('owner').value='가상';
+  const date=w.document.querySelector('[name=date]');
+  date.value='2024-01-03';
+  date.dispatchEvent(new w.Event('input',{bubbles:true}));
   for(const [name,value] of [['channel','유선'],['outcome','매칭 희망'],['consent','Y']])
     w.document.querySelector('input[name="'+name+'"][value="'+value+'"]').click();
   advance(21600);
@@ -110,6 +113,7 @@ test('로그인 화면, 새로고침, 등록 직전 만료와 재인증, 로그�
   assert.ok(el('workspace').hidden);
   login(props.APP_PASSWORD);
   assert.equal(el('candidate-id').value,'01234567');
+  assert.equal(date.value,'2024-01-03');
   assert.equal(calls.length,1);
   api.saveCandidate_=()=>({status:'created',callRow:7,row:9});
   el('submit').click();
@@ -120,4 +124,9 @@ test('로그인 화면, 새로고침, 등록 직전 만료와 재인증, 로그�
   assert.ok(el('workspace').hidden);
   assert.equal(w.sessionStorage.getItem('callSheet.session.v1'),null);
   assert.throws(()=>api.getFormOptions(calls[1][3]),/AUTH_REQUIRED/);
+  const options=api.getFormOptions;
+  api.getFormOptions=t=>({...options(t),serverTime:Date.parse('2026-12-21T15:01:00Z')});
+  login(props.APP_PASSWORD);
+  assert.equal(date.value,'2026-12-22');
+  assert.equal(el('owner').value,'');
 });
