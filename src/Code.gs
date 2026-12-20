@@ -40,8 +40,7 @@ function include_(filename) {
  */
 function getFormOptions(token) {
 
-  return { mode: requireAccess_(token), fields: getCandidateOptions_(), callFields: callOptions_(),
-    serverTime: Date.now() };
+  return { ...checkSession(token), fields: getCandidateOptions_(), callFields: callOptions_() };
 }
 
 /**

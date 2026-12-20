@@ -33,7 +33,7 @@ function setup() {
 test('비밀번호 설정 시 모든 업무 함수가 인증 전 요청과 잘못된 토큰을 거절한다', () => {
   const {api,props} = setup();
   for (const token of [null,props.APP_PASSWORD,'a'.repeat(72),{}]) {
-    for (const method of ['getFormOptions','getCallTime','checkSheetConnection'])
+    for (const method of ['getFormOptions','getCallTime','checkSheetConnection','checkSession'])
       assert.throws(()=>api[method](token),/AUTH_REQUIRED/);
     assert.throws(()=>api.submitCandidate({},'WRITE','',token),/AUTH_REQUIRED/);
   }
@@ -141,8 +141,64 @@ test('로그인 화면, 새로고침, 등록 직전 만료와 재인증, 로그�
   assert.equal(w.sessionStorage.getItem('callSheet.session.v1'),null);
   assert.throws(()=>api.getFormOptions(calls[1][3]),/AUTH_REQUIRED/);
   const options=api.getFormOptions;
-  api.getFormOptions=t=>({...options(t),serverTime:Date.parse('2026-12-21T15:01:00Z')});
+  const midnight=Date.parse('2026-12-21T15:01:00Z');
+  api.getFormOptions=t=>({...options(t),serverTime:midnight,expiresAt:midnight+21600000});
   login(props.APP_PASSWORD);
   assert.equal(date.value,'2026-12-22');
   assert.equal(el('owner').value,'');
+});
+
+test('새로고침은 남은 시간만 사용하고 절전 복귀와 타이머 만료 후 재인증으로 상담을 복구한다', t => {
+  const {api,props}=setup();
+  let now=Date.parse('2026-12-20T02:00:00Z');
+  api.Date={now:()=>now};
+  const token=api.loginWithPassword(props.APP_PASSWORD).token;
+  now+=21600000-1000;
+  const timers=new Map();
+  let poll;
+  const runner={
+    withSuccessHandler(fn){this.ok=fn;return this;},
+    withFailureHandler(fn){this.fail=fn;return this;}
+  };
+  for(const method of ['getFormOptions','loginWithPassword','checkSession']) {
+    runner[method]=function(...args) {
+      let response;
+      try { response=api[method](...args); } catch(e) {return this.fail(e);}
+      this.ok(response);
+    };
+  }
+  const {window:w}=new JSDOM(html,{url:'https://example.org',runScripts:'dangerously',pretendToBeVisual:true,
+    beforeParse(win){
+      win.Date.now=()=>now;
+      win.google={script:{run:runner}};
+      win.sessionStorage.setItem('callSheet.session.v1',token);
+      win.setTimeout=(fn,ms)=>{timers.set(ms,fn);return ms;};
+      win.clearTimeout=key=>timers.delete(key);
+      win.setInterval=fn=>{poll=fn;return 1;};
+    }});
+  t.after(()=>w.close());
+  const el=id=>w.document.getElementById(id);
+  const unlock=()=>{
+    el('app-password').value=props.APP_PASSWORD;
+    el('login-button').click();
+    assert.equal(el('workspace').hidden,false);
+    assert.equal(el('candidate-id').value,'01234567');
+    assert.equal(el('conditions').value,'재택 희망');
+  };
+  el('candidate-id').value='01234567';
+  el('conditions').value='재택 희망';
+  assert.ok(timers.has(1000));
+  now+=1000;
+  timers.get(1000)();
+  assert.ok(el('workspace').hidden);
+  assert.equal(w.sessionStorage.getItem('callSheet.session.v1'),null);
+  unlock();
+  now+=21600001;
+  w.dispatchEvent(new w.Event('focus'));
+  assert.ok(el('workspace').hidden);
+  unlock();
+  props.APP_PASSWORD=crypto.randomUUID();
+  poll();
+  assert.ok(el('workspace').hidden);
+  unlock();
 });

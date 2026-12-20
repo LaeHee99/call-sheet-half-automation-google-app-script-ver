@@ -49,7 +49,8 @@ function loginWithPassword(value, browserId) {
   // 한 브라우저의 로그인 성공이 전체 실패 집계를 해제하면 안 된다.
   cache.remove(local);
   const token = Utilities.getUuid() + Utilities.getUuid();
-  cache.put(sessionKey_(password, token), 'active', 21600);
+  const ttl = 6 * 60 * 60;
+  cache.put(sessionKey_(password, token), String(Date.now() + ttl * 1000), ttl);
   return { token };
 }
 
@@ -63,13 +64,19 @@ function logoutSession(token) {
 // 모든 공개 업무 함수는 시트 조회나 저장 전에 여기서 인증한다.
 // APP_PASSWORD가 설정되면 기존 이메일 허용 목록으로 우회할 수 없다.
 function requireAccess_(token) {
+  return checkSession(token).mode;
+}
+
+function checkSession(token) {
+  let expiresAt = null;
   const properties = PropertiesService.getScriptProperties();
   const password = properties.getProperty('APP_PASSWORD');
   if (password != null) {
-    if (!passwordValid_(password) || typeof token !== 'string' || token.length !== 72 ||
-        CacheService.getScriptCache().get(sessionKey_(password, token)) !== 'active') {
+    if (!passwordValid_(password) || typeof token !== 'string' || token.length !== 72) {
       throw new Error('AUTH_REQUIRED');
     }
+    expiresAt = Number(CacheService.getScriptCache().get(sessionKey_(password, token)));
+    if (!Number.isFinite(expiresAt) || expiresAt <= Date.now()) throw new Error('AUTH_REQUIRED');
   } else {
     // 기존 개인 개발 프로젝트에서만 사용하는 이메일 인증 방식.
     const allowed = (properties.getProperty('ALLOWED_EMAILS') || '')
@@ -77,5 +84,6 @@ function requireAccess_(token) {
     const email = (Session.getActiveUser().getEmail() || '').trim().toLowerCase();
     if (!email || !allowed.includes(email)) throw new Error('접근 권한이 없습니다.');
   }
-  return properties.getProperty('REGISTRATION_MODE') === 'WRITE' ? 'WRITE' : 'PREVIEW';
+  const mode = properties.getProperty('REGISTRATION_MODE') === 'WRITE' ? 'WRITE' : 'PREVIEW';
+  return { mode, expiresAt, serverTime: Date.now() };
 }
