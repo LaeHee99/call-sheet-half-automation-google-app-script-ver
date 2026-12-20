@@ -73,6 +73,7 @@ function fakeSheet(rows) {
   const properties = { ALLOWED_EMAILS: 'owner@example.com', REGISTRATION_MODE: 'WRITE', SPREADSHEET_ID: 'fake' };
   const state = { properties, email: 'owner@example.com', writes: [], released: 0, locked: false, ids: [] };
   state.metadata = [];
+  state.reads = [];
   state.width = 22;
   api.Session = { getActiveUser: () => ({ getEmail: () => state.email }) };
   api.PropertiesService = { getScriptProperties: () => ({ getProperty: k => properties[k] }) };
@@ -87,16 +88,23 @@ function fakeSheet(rows) {
     getRange: () => ({getDisplayValues: () => [state.logHeaders || vm.runInContext('CALL_HEADERS',api)]})};
   api.SpreadsheetApp = { openById: () => ({ getSheetByName: name => name.startsWith('1.') ? log : sheet }) };
   api.Sheets = { Spreadsheets: {
-    Values: { get: (_,range) => ({ values: range.includes('C6:C') ? state.logIds || [] : state.ids }) },
     get: (_, opt) => {
-      if (!opt.ranges) return { developerMetadata: state.metadata };
-      if (opt.ranges[0].includes(':U')) {
-        const [,a,b] = opt.ranges[0].match(/A(\d+):U(\d+)/);
-        return {sheets:[{data:[{rowData:state.log.slice(a-6,b-5).map(values=>({values}))}]}]};
-      }
-      const [, from, to] = opt.ranges[0].match(/A(\d+):V(\d+)/);
-      const rowData = rows.slice(from - 6, to - 5).map(values => ({ values }));
-      return { sheets: [{ data: [{ rowData }] }] };
+      state.reads.push(opt.ranges);
+      const sheets = Array.from(opt.ranges, range => {
+        const history = range.startsWith("'1.");
+        const tab = history ? log : sheet;
+        const properties = {sheetId:tab.getSheetId(),gridProperties:{
+          rowCount:tab.getMaxRows(), columnCount:tab.getMaxColumns()}};
+        const block = range.match(/A(\d+):[UV](\d+)/);
+        const data = history ? state.log : rows;
+        const ids = history ? state.logIds || [] : state.ids;
+        const rowData = block
+          ? data.slice(block[1]-6,block[2]-5).map(values=>({values}))
+          : ids.map(([v]) => v == null ? {} : {values:[{effectiveValue:
+              typeof v === 'number' ? {numberValue:v} : {stringValue:v}}]});
+        return {properties,data:[{rowData}]};
+      }).reverse();
+      return {sheets,developerMetadata:state.metadata};
     },
     batchUpdate: ({requests}) => {
       state.writes.push(requests);
@@ -185,7 +193,7 @@ test('머리글 불일치, 손상된 양식, 잘못된 담당자, 쓰기 오류 
   assert.throws(() => submit(match, 'WRITE'), /머리글/);
   state.headers = null;
   assert.throws(() => submit(match, 'WRITE'), /수식/);
-  assert.equal(state.released, 2);
+  assert.equal(state.released, 1); // 머리글 오류는 잠금 전에 중단
   assert.equal(state.writes.length, 0);
   const row = template();
   const second = fakeSheet([row]);
@@ -283,7 +291,7 @@ test('콜기록 머리글이 다르거나 양식이 손상되면 두 탭 모두 
   state.log[0][3] = {};
   assert.throws(()=>submit(match,'WRITE'),/수식/);
   assert.equal(state.writes.length,0);
-  assert.equal(state.released,2);
+  assert.equal(state.released,1);
 });
 
 test('응답만 유실된 경우 같은 요청은 한 번만 저장하고 새 통화는 허용', () => {
@@ -372,4 +380,24 @@ test('추가 열이 있고 마지막에 양식 없는 행이 있어도 그 위�
   assert.equal(copy.source.startRowIndex,5);
   assert.equal(copy.destination.startRowIndex,8);
   assert.equal(copy.destination.endColumnIndex,22);
+});
+
+test('두 탭을 두 번의 조회로 처리하고 재전송은 이력만 확인한다', () => {
+  const state = fakeSheet(Array.from({length:20}, template));
+  assert.equal(submit(match,'WRITE').row,6);
+  assert.equal(state.reads.length,2);
+  assert.equal(state.reads[0].length,2);
+  assert.match(state.reads[1][1],/A6:V15$/);
+  assert.equal(submit(match,'WRITE').replayed,true);
+  assert.equal(state.reads.length,3);
+  assert.equal(state.writes.length,1);
+});
+
+test('첫 구간에 빈 양식이 없으면 해당 탭만 추가 조회한다', () => {
+  const rows = Array.from({length:11}, template);
+  for (const row of rows.slice(0,10)) row[3].userEnteredValue = {stringValue:'수기'};
+  const state = fakeSheet(rows);
+  assert.equal(submit(match,'WRITE').row,16);
+  assert.equal(state.reads[2].length,1);
+  assert.match(state.reads[2][0],/A16:V16$/);
 });

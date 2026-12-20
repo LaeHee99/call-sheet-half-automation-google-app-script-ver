@@ -32,43 +32,72 @@ function preparedRow_(cells) {
     });
 }
 
-// 전체 ID를 먼저 확인한 뒤 빈칸을 찾는다. 이름과 연락처의 계산 결과는 가져오지 않는다.
-function findRosterTarget_(id, sheet, candidateId) {
-  const tab = "'" + CONFIG.SHEET_NAME.replace(/'/g, "''") + "'!";
-  const first = CONFIG.FIRST_DATA_ROW;
-  const ids = Sheets.Spreadsheets.Values.get(id, tab + 'A' + first + ':A',
-    { valueRenderOption: 'UNFORMATTED_VALUE' }).values || [];
-  const index = ids.findIndex(row => normalizedId_(row[0]) === candidateId);
-  if (index >= 0) return { duplicate: first + index };
+// 잠금 대기 중 다른 등록이 행을 확장할 수 있어 ID와 행 수는 잠금 후 다시 읽는다.
+// 요청한 범위의 순서와 실제 탭 순서가 달라도 같은 탭을 찾도록 sheetId를 사용한다.
+function registrationSnapshot_(id, tabs) {
+  const response = Sheets.Spreadsheets.get(id, {
+    ranges: tabs.map(t => t.prefix + t.key + CONFIG.FIRST_DATA_ROW + ':' + t.key),
+    fields: 'developerMetadata(metadataId,metadataKey,metadataValue,visibility),' +
+      'sheets(properties(sheetId,gridProperties(rowCount,columnCount)),data(rowData(values(effectiveValue))))',
+  });
+  for (const tab of tabs) {
+    const sheet = response.sheets.find(s => s.properties.sheetId === tab.sheetId);
+    const grid = sheet.properties.gridProperties;
+    tab.last = grid.rowCount;
+    tab.width = grid.columnCount;
+    tab.ids = (sheet.data[0].rowData || []).map(row => {
+      const value = row.values?.[0]?.effectiveValue;
+      return value?.stringValue ?? value?.numberValue ?? '';
+    });
+    while (tab.ids.length && tab.ids[tab.ids.length - 1] === '') tab.ids.pop();
+    // 마지막 사용 행은 빈칸이 없을 때 복제할 양식 후보이기도 하다.
+    const gap = tab.key === 'A' ? tab.ids.findIndex(v => !normalizedId_(v)) : -1;
+    tab.from = CONFIG.FIRST_DATA_ROW + Math.max(0, gap < 0 ? tab.ids.length - 1 : gap);
+  }
+  return response.developerMetadata || [];
+}
 
-  const last = sheet.getMaxRows();
+// 평소에는 두 탭의 짧은 구간을 한 번에 읽는다. 빈 양식이 없으면 다음 구간만 넓게 검사한다.
+function readPages_(id, tabs, size) {
+  const ranges = tabs.map(tab => {
+    tab.to = Math.min(tab.last, tab.from + size - 1);
+    return tab.prefix + 'A' + tab.from + ':' + tab.end + tab.to;
+  });
+  const response = Sheets.Spreadsheets.get(id, {
+    ranges, fields: 'sheets(properties(sheetId),data(rowData(values(userEnteredValue,dataValidation))))',
+  });
+  for (const tab of tabs) {
+    const sheet = response.sheets.find(s => s.properties.sheetId === tab.sheetId);
+    tab.rows = sheet.data[0].rowData || [];
+  }
+}
+
+function nextPage_(id, tab) {
+  if (tab.to >= tab.last) return false;
+  tab.from = tab.to + 1;
+  readPages_(id, [tab], 100);
+  return true;
+}
+
+function findRosterTarget_(id, sheet) {
+  const first = CONFIG.FIRST_DATA_ROW;
+  const { last, ids } = sheet;
   let template;
   let lastOccupied = first - 1;
-  for (let from = first; from <= last; from += 100) {
-    const to = Math.min(last, from + 99);
-    // 이미 ID가 있는 구간은 생략하되 마지막 양식 행은 확장용으로 확인한다.
-    if (to < last && to - first + 1 < ids.length &&
-        ids.slice(from - first, to - first + 1).every(row => normalizedId_(row[0]))) {
-      lastOccupied = to;
-      continue;
-    }
-    const response = Sheets.Spreadsheets.get(id, {
-      ranges: [tab + 'A' + from + ':V' + to],
-      fields: 'sheets(data(rowData(values(userEnteredValue,dataValidation))))',
-    });
-    const rows = response.sheets[0].data[0].rowData || [];
+  do {
+    const { rows, from } = sheet;
     for (let i = 0; i < rows.length; i++) {
       const cells = rows[i].values || [];
       const row = from + i;
-      const free = availableRow_(cells) && !normalizedId_((ids[row - first] || [])[0]);
+      const free = availableRow_(cells) && !normalizedId_(ids[row - first]);
       if (!free) lastOccupied = row;
       if (!preparedRow_(cells)) continue;
       if (free) return { row, cells };
       template = { row, cells };
     }
-  }
+  } while (nextPage_(id, sheet));
   // 양식이 불완전하거나 하단에 별도 데이터가 있으면 자동 삽입을 중단한다.
-  if (!template || lastOccupied > template.row || sheet.getMaxColumns() < CONFIG.COLUMN_COUNT) {
+  if (!template || lastOccupied > template.row || sheet.width < CONFIG.COLUMN_COUNT) {
     throw new Error('명부 마지막 행의 수식과 드롭다운, 열 개수를 확인해 주세요.');
   }
   return expansionTarget_(sheet, template, last, CONFIG.COLUMN_COUNT);
@@ -77,7 +106,7 @@ function findRosterTarget_(id, sheet, candidateId) {
 // 양식 밖에도 열이 있다면 행 전체를 중간 삽입하지 않는다. 별도 관리 열의
 // 기존 셀 위치를 그대로 두고 시트 끝에 추가한 뒤 마지막 정상 양식을 복사한다.
 function expansionTarget_(sheet, template, last, width) {
-  const after = sheet.getMaxColumns() > width ? last : template.row;
+  const after = sheet.width > width ? last : template.row;
   return { row: after + 1, sourceRow: template.row, cells: template.cells, expand: true, last };
 }
 
@@ -128,18 +157,10 @@ function callSheet_(book) {
 
 // 콜기록은 같은 ID도 반복 가능하다. 최신 콜 계산을 위해 마지막 ID 다음부터 찾는다.
 function findCallTarget_(id, sheet) {
-  const tab = "'" + CALL_TAB + "'!";
-  const last = sheet.getMaxRows();
-  const ids = Sheets.Spreadsheets.Values.get(id, tab + 'C6:C',
-    { valueRenderOption: 'UNFORMATTED_VALUE' }).values || [];
+  const { last, ids } = sheet;
   let template;
-  // 양식만 있고 ID가 없는 마지막 구간도 검사한다. K~O에 수기 입력한 행은 건너뛴다.
-  for (let from = Math.max(6, 5 + ids.length); from <= last; from += 100) {
-    const response = Sheets.Spreadsheets.get(id, {
-      ranges: [tab + 'A' + from + ':U' + Math.min(last, from + 99)],
-      fields: 'sheets(data(rowData(values(userEnteredValue,dataValidation))))',
-    });
-    const rows = response.sheets[0].data[0].rowData || [];
+  do {
+    const { rows, from } = sheet;
     for (let i = 0; i < rows.length; i++) {
       const cells = rows[i].values || [];
       const row = from + i;
@@ -154,13 +175,13 @@ function findCallTarget_(id, sheet) {
       if (!occupied && row >= 6 + ids.length) return { row, cells };
       template = { row, cells };
     }
-  }
+  } while (nextPage_(id, sheet));
   if (!template) throw Error('콜기록의 수식과 드롭다운을 확인해 주세요.');
   return expansionTarget_(sheet, template, last, CALL_HEADERS.length);
 }
 
 function prepareWrites_(sheet, target, cells, history) {
-  const sheetId = sheet.getSheetId();
+  const sheetId = sheet.sheetId;
   for (const cell of cells) {
     const rule = target.cells[cell.column - 1]?.dataValidation;
     if (rule?.condition.type === 'ONE_OF_LIST' &&
@@ -179,35 +200,41 @@ function prepareWrites_(sheet, target, cells, history) {
   return { requests };
 }
 
-// 한 잠금 안에서 두 탭의 위치를 정하고 Sheets API 요청 하나로 함께 반영한다.
+// 탭 구조 확인은 대기열 밖에서 처리한다. 실제 저장 위치와 요청 이력은 잠금 안에서만 결정한다.
 function saveCandidate_(cells, history, requestId) {
+  const id = getSpreadsheetId_();
+  const book = SpreadsheetApp.openById(id);
+  const log = { sheetId: callSheet_(book).getSheetId(), prefix: "'" + CALL_TAB + "'!", key: 'C', end: 'U' };
+  const tabs = [log];
+  if (cells.length) {
+    const roster = book.getSheetByName(CONFIG.SHEET_NAME);
+    if (!roster) throw Error('고관여후보자 명부 탭을 확인해 주세요.');
+    validateSheetHeaders_(roster);
+    tabs.push({ sheetId: roster.getSheetId(), prefix: "'" + CONFIG.SHEET_NAME.replace(/'/g, "''") + "'!", key: 'A', end: 'V' });
+  }
   const lock = LockService.getScriptLock();
   if (!lock.tryLock(10000)) {
-    return { status: 'busy', message: '다른 상담을 등록 중입니다. 잠시 후 다시 시도해 주세요.' };
+    return { status: 'busy', message: '다른 상담을 등록 중입니다. 같은 요청을 다시 시도해 주세요.' };
   }
   try {
-    const id = getSpreadsheetId_();
-    const receipt = registrationReceipt_(id, requestId);
+    const metadata = registrationSnapshot_(id, tabs);
+    const receipt = registrationReceipt_(metadata, requestId);
     if (receipt.previous) return receipt.previous;
-    const book = SpreadsheetApp.openById(id);
-    const log = callSheet_(book);
+    const sheet = tabs[1];
+    const duplicate = sheet ? sheet.ids.findIndex(v => normalizedId_(v) === cells[0].value) : -1;
+    readPages_(id, duplicate < 0 ? tabs : [log], 10);
     const call = findCallTarget_(id, log);
     const batch = prepareWrites_(log, call, history, true);
     if (batch.errors) return { status: 'invalid', errors: batch.errors };
     const result = { status: 'created', callRow: call.row };
-    if (cells.length) {
-      const sheet = book.getSheetByName(CONFIG.SHEET_NAME);
-      if (!sheet) throw Error('고관여후보자 명부 탭을 확인해 주세요.');
-      validateSheetHeaders_(sheet);
-      const target = findRosterTarget_(id, sheet, cells[0].value);
-      if (target.duplicate) {
-        result.existingRow = target.duplicate;
-      } else {
-        const roster = prepareWrites_(sheet, target, cells, false);
-        if (roster.errors) return { status: 'invalid', errors: roster.errors };
-        batch.requests.push(...roster.requests);
-        result.row = target.row;
-      }
+    if (duplicate >= 0) {
+      result.existingRow = CONFIG.FIRST_DATA_ROW + duplicate;
+    } else if (sheet) {
+      const target = findRosterTarget_(id, sheet);
+      const roster = prepareWrites_(sheet, target, cells, false);
+      if (roster.errors) return { status: 'invalid', errors: roster.errors };
+      batch.requests.push(...roster.requests);
+      result.row = target.row;
     }
     batch.requests.push(...receipt.requests(result));
     Sheets.Spreadsheets.batchUpdate({ requests: batch.requests }, id);
@@ -219,11 +246,8 @@ function saveCandidate_(cells, history, requestId) {
 
 // 콜 ID가 아니라 등록 시도별 난수로 재전송을 판별한다. 정상 재연락은 새 ID를 받는다.
 // 영수증에는 후보자 정보 없이 요청 ID, 처리 시각과 행 번호만 보관한다.
-function registrationReceipt_(id, requestId) {
+function registrationReceipt_(metadata, requestId) {
   const key = 'callSheet.receipt.v1';
-  const metadata = Sheets.Spreadsheets.get(id, {
-    fields: 'developerMetadata(metadataId,metadataKey,metadataValue,visibility)'
-  }).developerMetadata || [];
   const receipts = metadata.filter(item =>
     item.metadataKey === key && item.visibility === 'PROJECT'
   ).map(item => ({ id: item.metadataId, ...JSON.parse(item.metadataValue) }));
