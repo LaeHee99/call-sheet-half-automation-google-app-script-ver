@@ -522,6 +522,7 @@
         showMessage((response.replayed ? '이미 처리된 요청 · ' : '') +
           '콜기록 ' + response.callRow + '행 등록 완료' +
           (response.row ? ' · 고관여 명부 ' + response.row + '행 등록' : '') +
+          (response.updatedRow ? ' · 고관여 명부 ' + response.updatedRow + '행 상담 정보 수정 완료' : '') +
           (response.existingRow ? ' · 고관여 명부 ' + response.existingRow + '행에 이미 있어 콜기록만 추가했습니다.' : ''));
         return;
       }

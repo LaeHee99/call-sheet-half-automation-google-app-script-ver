@@ -139,7 +139,8 @@ function cellRequests_(sheetId, row, cells) {
   return cells.map(cell => ({
     updateCells: {
       start: { sheetId, rowIndex: row - 1, columnIndex: cell.column - 1 },
-      rows: [{ values: [{ userEnteredValue: { stringValue: cell.value } }] }],
+      // 빈 객체와 userEnteredValue 필드 마스크로 기존 값만 삭제한다.
+      rows: [{ values: [cell.clear ? {} : { userEnteredValue: { stringValue: cell.value } }] }],
       fields: 'userEnteredValue',
     },
   }));
@@ -184,7 +185,7 @@ function prepareWrites_(sheet, target, cells, history) {
   const sheetId = sheet.sheetId;
   for (const cell of cells) {
     const rule = target.cells[cell.column - 1]?.dataValidation;
-    if (rule?.condition.type === 'ONE_OF_LIST' &&
+    if (!cell.clear && rule?.condition.type === 'ONE_OF_LIST' &&
         !(rule.condition.values || []).some(v => v.userEnteredValue === cell.value)) {
       const key = cell.column === (history ? 2 : 4) ? 'owner' : 'form';
       return { errors: { [key]: cell.label + ' 항목이 시트의 선택 목록과 일치하지 않습니다.' } };
@@ -198,6 +199,23 @@ function prepareWrites_(sheet, target, cells, history) {
   }
   requests.push(...cellRequests_(sheetId, target.row, cells));
   return { requests };
+}
+
+// 재상담은 명부의 기존 행을 갱신한다. A열 ID와 자동 계산 열은 유지하고
+// D·E·F 및 입력값은 신규 등록 기준으로 반영하며 빈 상담 항목의 기존 수동 값은 지운다.
+function existingRosterCells_(cells, target) {
+  const updates = cells.filter(cell => cell.column !== 1);
+  const assigned = new Set(updates.map(cell => cell.column));
+  const fields = getCandidateOptions_().concat({ column: 17, label: '희망 조건' });
+  for (const field of fields) {
+    const previous = target.cells[field.column - 1];
+    // N열의 기존 자동 수식 등 양식 수식은 빈 입력 때문에 삭제하지 않는다.
+    if (!assigned.has(field.column) && previous?.userEnteredValue &&
+        !hasFormula_(target.cells, field.column)) {
+      updates.push({ column: field.column, label: field.label, clear: true });
+    }
+  }
+  return updates.sort((a, b) => a.column - b.column);
 }
 
 // 탭 구조 확인은 대기열 밖에서 처리한다. 실제 저장 위치와 요청 이력은 잠금 안에서만 결정한다.
@@ -221,14 +239,29 @@ function saveCandidate_(cells, history, requestId) {
     const receipt = registrationReceipt_(metadata, requestId);
     if (receipt.previous) return receipt.previous;
     const sheet = tabs[1];
-    const duplicate = sheet ? sheet.ids.findIndex(v => normalizedId_(v) === cells[0].value) : -1;
-    readPages_(id, duplicate < 0 ? tabs : [log], 10);
+    const matchingRows = sheet ? sheet.ids.flatMap((value, index) =>
+      normalizedId_(value) === cells[0].value ? [CONFIG.FIRST_DATA_ROW + index] : []) : [];
+    if (matchingRows.length > 1) {
+      return { status: 'invalid', errors: { form: '명부에 동일 후보자 ID가 여러 행에 있습니다. 중복 행을 확인한 뒤 다시 등록해 주세요.' } };
+    }
+    const existingRow = matchingRows[0];
+    // 기존 행의 드롭다운과 입력값을 조회해 갱신 대상을 정확하게 결정한다.
+    if (existingRow) sheet.from = existingRow;
+    readPages_(id, tabs, 10);
     const call = findCallTarget_(id, log);
     const batch = prepareWrites_(log, call, history, true);
     if (batch.errors) return { status: 'invalid', errors: batch.errors };
     const result = { status: 'created', callRow: call.row };
-    if (duplicate >= 0) {
-      result.existingRow = CONFIG.FIRST_DATA_ROW + duplicate;
+    if (existingRow) {
+      const existing = sheet.rows[0];
+      if (!existing?.values?.length) {
+        return { status: 'invalid', errors: { form: '기존 명부 행을 확인할 수 없습니다. 시트 상태를 확인해 주세요.' } };
+      }
+      const target = { row: existingRow, cells: existing.values };
+      const roster = prepareWrites_(sheet, target, existingRosterCells_(cells, target), false);
+      if (roster.errors) return { status: 'invalid', errors: roster.errors };
+      batch.requests.push(...roster.requests);
+      result.updatedRow = existingRow;
     } else if (sheet) {
       const target = findRosterTarget_(id, sheet);
       const roster = prepareWrites_(sheet, target, cells, false);

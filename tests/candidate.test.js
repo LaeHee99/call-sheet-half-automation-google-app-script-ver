@@ -183,12 +183,15 @@ test('허용 목록과 모드 재검증, 미리보기에서는 시트 접근 금
 test('중복 ID가 빈 행 뒤에 있는 경우와 잠금 경합', () => {
   const state = fakeSheet([template(), template()]);
   state.ids = [[], [1234567]];
-  assert.equal(submit(match, 'WRITE').existingRow, 7);
+  assert.equal(submit(match, 'WRITE').updatedRow, 7);
   state.locked = true;
   assert.equal(submit(match, 'WRITE').status, 'busy');
   assert.equal(state.released, 1);
   assert.equal(state.writes.length, 1);
-  assert.ok(state.writes[0].filter(r => r.updateCells).every(r => r.updateCells.start.sheetId === 12));
+  const writes = state.writes[0].filter(r => r.updateCells).map(r => r.updateCells);
+  assert.ok(writes.some(w => w.start.sheetId === 12));
+  assert.ok(writes.filter(w => w.start.sheetId === 0).every(w => w.start.rowIndex === 6));
+  assert.ok(writes.some(w => w.start.sheetId === 0));
 });
 
 test('수동 입력된 N열과 작성 중인 행을 건너뛰고 문자열만 저장', () => {
@@ -348,7 +351,7 @@ test('응답만 유실된 경우 같은 요청은 한 번만 저장하고 새 �
   state.ids = [[match.candidateId]];
   const next = submit(match, 'WRITE', 'b'.repeat(32));
   assert.equal(next.callRow, 7);
-  assert.equal(next.existingRow, 6);
+  assert.equal(next.updatedRow, 6);
   assert.equal(state.writes.length, 2);
   assert.equal(api.submitCandidate(match, 'WRITE').status, 'invalid');
 });
@@ -450,4 +453,66 @@ test('활동 시작 시점으로 명부 N열과 콜기록 참여의사 및 GA �
     assert.equal(checked.roster.find(c=>c.letter==='N')?.value,start||undefined);
   }
   assert.ok(api.validateCall_({...match,matching:'시험 후'}).errors.form);
+});
+
+test('재상담은 새 콜기록과 기존 명부를 한 번에 저장하고 기본 상태를 초기화한다', () => {
+  const row=template();
+  for(const [column,value] of [[1,'01234567'],[4,'기존 담당자'],[5,'면담 예정'],[6,'면담 일정 확인'],
+    [8,'본업 없음'],[12,'기존 자격증'],[14,'3개월 안'],[17,'기존 조건'],[18,'기존 메모'],[22,'N']]) {
+    row[column-1].userEnteredValue={stringValue:value};
+  }
+  row[10].dataValidation={condition:{type:'ONE_OF_LIST',values:[{userEnteredValue:'무경력'}]}};
+  row[10].userEnteredValue={stringValue:'무경력'};
+  const state=fakeSheet([template(),row]);
+  state.ids=[[],[1234567]];
+  state.logIds=[['01234567']];
+  state.log.push(logTemplate());
+  const input={...baseCall,outcome:'매칭 희망',consent:'Y',conditions:'변경된 조건',start:'바로'};
+  const response=submit(input,'WRITE');
+  assert.equal(response.callRow,7);
+  assert.equal(response.updatedRow,7);
+  assert.equal(response.row,undefined);
+  assert.equal(state.writes.length,1);
+  const ops=state.writes[0].filter(r=>r.updateCells).map(r=>r.updateCells);
+  const roster=ops.filter(w=>w.start.sheetId===0);
+  assert.ok(roster.every(w=>w.start.rowIndex===6 && w.fields==='userEnteredValue'));
+  const changes=Object.fromEntries(roster.map(w=>[
+    String.fromCharCode(65+w.start.columnIndex),w.rows[0].values[0].userEnteredValue?.stringValue??null
+  ]));
+  assert.deepEqual(changes,{D:'가상',E:'매칭 대기',F:'GA 탐색',H:null,K:null,L:null,N:'바로',
+    Q:'변경된 조건',R:null,V:'Y'});
+  assert.ok(ops.some(w=>w.start.sheetId===12&&w.start.rowIndex===6&&w.start.columnIndex===7));
+  assert.equal(state.writes[0].some(r=>r.appendDimension||r.insertDimension),false);
+  const replay=submit(input,'WRITE');
+  assert.equal(replay.replayed,true);
+  assert.equal(replay.updatedRow,7);
+  assert.equal(state.writes.length,1);
+});
+
+test('기존 명부의 N열 수식은 활동 시작 시점을 선택하지 않으면 보존한다', () => {
+  const row=template();
+  row[0].userEnteredValue={stringValue:'01234567'};
+  row[16].userEnteredValue={stringValue:'기존 조건'};
+  const state=fakeSheet([row]);
+  state.ids=[['01234567']];
+  const response=submit({...baseCall,outcome:'매칭 희망',consent:'N'},'WRITE');
+  assert.equal(response.updatedRow,6);
+  const ops=state.writes[0].filter(r=>r.updateCells && r.updateCells.start.sheetId===0).map(r=>r.updateCells);
+  assert.equal(ops.some(w=>w.start.columnIndex===13),false);
+  assert.equal(ops.find(w=>w.start.columnIndex===16).rows[0].values[0].userEnteredValue,undefined);
+});
+
+test('명부에서 동일 ID가 여러 행에 있거나 기존 행 드롭다운이 다르면 두 탭 모두 저장하지 않는다', () => {
+  const duplicate=fakeSheet([template(),template()]);
+  duplicate.ids=[['01234567'],[1234567]];
+  const conflict=submit(match,'WRITE');
+  assert.equal(conflict.status,'invalid');
+  assert.match(conflict.errors.form,/여러 행/);
+  assert.equal(duplicate.writes.length,0);
+  const row=template();
+  row[4].dataValidation={condition:{type:'ONE_OF_LIST',values:[{userEnteredValue:'면담 예정'}]}};
+  const invalid=fakeSheet([row]);
+  invalid.ids=[['01234567']];
+  assert.equal(submit(match,'WRITE').status,'invalid');
+  assert.equal(invalid.writes.length,0);
 });

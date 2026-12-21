@@ -226,3 +226,13 @@ test('GA 매칭 추가 입력 없이 활동 시작 시점만 선택하면 미리
   assert.equal(sent[0].input.start,'바로');
   assert.equal(Object.hasOwn(sent[0].input,'matching'),false);
 });
+
+test('기존 명부의 갱신 성공 메시지에 콜기록과 명부의 행 번호가 표시된다', t => {
+  const {el,choose,sent}=page(t);
+  choose('outcome','매칭 희망');
+  choose('consent','Y');
+  el('submit').click();
+  sent[0].ok({status:'created',callRow:852,updatedRow:86});
+  assert.match(el('result').textContent,/콜기록 852행 등록 완료/);
+  assert.match(el('result').textContent,/고관여 명부 86행 상담 정보 수정 완료/);
+});
