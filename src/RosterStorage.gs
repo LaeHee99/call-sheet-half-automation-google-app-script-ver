@@ -32,6 +32,31 @@ function preparedRow_(cells) {
     });
 }
 
+// Sheets API에서 문자열 또는 숫자로 계산된 후보자 ID를 동일한 방식으로 읽는다.
+function effectiveId_(cell) {
+  const value = cell?.effectiveValue;
+  return value?.stringValue ?? value?.numberValue ?? '';
+}
+
+function matchingRosterRows_(rows, candidateId) {
+  return rows.flatMap((value, index) =>
+    normalizedId_(value) === candidateId ? [CONFIG.FIRST_DATA_ROW + index] : []);
+}
+
+// 기존 행에 쓸 직전 현재 전체 A열을 다시 확인한다. 다른 프로그램이나 시트 직접
+// 편집자는 ScriptLock의 적용 대상이 아니므로 조회 후 쓰기 사이의 위험을 줄이기 위함이다.
+function verifyRosterRow_(id, sheet, row, candidateId) {
+  const response = Sheets.Spreadsheets.get(id, {
+    ranges: [sheet.prefix + 'A' + CONFIG.FIRST_DATA_ROW + ':A'],
+    fields: 'sheets(properties(sheetId),data(rowData(values(effectiveValue))))',
+  });
+  const current = response.sheets.find(s => s.properties.sheetId === sheet.sheetId);
+  if (!current?.data?.[0]) return false;
+  const ids = (current.data[0].rowData || []).map(data => effectiveId_(data.values?.[0]));
+  const matchingRows = matchingRosterRows_(ids, candidateId);
+  return matchingRows.length === 1 && matchingRows[0] === row;
+}
+
 // 잠금 대기 중 다른 등록이 행을 확장할 수 있어 ID와 행 수는 잠금 후 다시 읽는다.
 // 요청한 범위의 순서와 실제 탭 순서가 달라도 같은 탭을 찾도록 sheetId를 사용한다.
 function registrationSnapshot_(id, tabs) {
@@ -45,10 +70,7 @@ function registrationSnapshot_(id, tabs) {
     const grid = sheet.properties.gridProperties;
     tab.last = grid.rowCount;
     tab.width = grid.columnCount;
-    tab.ids = (sheet.data[0].rowData || []).map(row => {
-      const value = row.values?.[0]?.effectiveValue;
-      return value?.stringValue ?? value?.numberValue ?? '';
-    });
+    tab.ids = (sheet.data[0].rowData || []).map(row => effectiveId_(row.values?.[0]));
     while (tab.ids.length && tab.ids[tab.ids.length - 1] === '') tab.ids.pop();
     // 마지막 사용 행은 빈칸이 없을 때 복제할 양식 후보이기도 하다.
     const gap = tab.key === 'A' ? tab.ids.findIndex(v => !normalizedId_(v)) : -1;
@@ -64,7 +86,7 @@ function readPages_(id, tabs, size) {
     return tab.prefix + 'A' + tab.from + ':' + tab.end + tab.to;
   });
   const response = Sheets.Spreadsheets.get(id, {
-    ranges, fields: 'sheets(properties(sheetId),data(rowData(values(userEnteredValue,dataValidation))))',
+    ranges, fields: 'sheets(properties(sheetId),data(rowData(values(userEnteredValue,effectiveValue,dataValidation))))',
   });
   for (const tab of tabs) {
     const sheet = response.sheets.find(s => s.properties.sheetId === tab.sheetId);
@@ -235,43 +257,50 @@ function saveCandidate_(cells, history, requestId) {
     return { status: 'busy', message: '다른 상담을 등록 중입니다. 같은 요청을 다시 시도해 주세요.' };
   }
   try {
-    const metadata = registrationSnapshot_(id, tabs);
-    const receipt = registrationReceipt_(metadata, requestId);
-    if (receipt.previous) return receipt.previous;
-    const sheet = tabs[1];
-    const matchingRows = sheet ? sheet.ids.flatMap((value, index) =>
-      normalizedId_(value) === cells[0].value ? [CONFIG.FIRST_DATA_ROW + index] : []) : [];
-    if (matchingRows.length > 1) {
-      return { status: 'invalid', errors: { form: '명부에 동일 후보자 ID가 여러 행에 있습니다. 중복 행을 확인한 뒤 다시 등록해 주세요.' } };
-    }
-    const existingRow = matchingRows[0];
-    // 기존 행의 드롭다운과 입력값을 조회해 갱신 대상을 정확하게 결정한다.
-    if (existingRow) sheet.from = existingRow;
-    readPages_(id, tabs, 10);
-    const call = findCallTarget_(id, log);
-    const batch = prepareWrites_(log, call, history, true);
-    if (batch.errors) return { status: 'invalid', errors: batch.errors };
-    const result = { status: 'created', callRow: call.row };
-    if (existingRow) {
-      const existing = sheet.rows[0];
-      if (!existing?.values?.length) {
-        return { status: 'invalid', errors: { form: '기존 명부 행을 확인할 수 없습니다. 시트 상태를 확인해 주세요.' } };
+    let wasUpdating = false;
+    // 직접 편집으로 위치가 바뀌면 최신 ID 목록으로 한 번만 등록 계획을 다시 세운다.
+    for (let attempt = 0; attempt < 2; attempt++) {
+      const metadata = registrationSnapshot_(id, tabs);
+      const receipt = registrationReceipt_(metadata, requestId);
+      if (receipt.previous) return receipt.previous;
+      const sheet = tabs[1];
+      const matchingRows = sheet ? matchingRosterRows_(sheet.ids, cells[0].value) : [];
+      if (matchingRows.length > 1) {
+        return { status: 'invalid', errors: { form: '명부에 동일 후보자 ID가 여러 행에 있습니다. 중복 행을 확인한 뒤 다시 등록해 주세요.' } };
       }
-      const target = { row: existingRow, cells: existing.values };
-      const roster = prepareWrites_(sheet, target, existingRosterCells_(cells, target), false);
-      if (roster.errors) return { status: 'invalid', errors: roster.errors };
-      batch.requests.push(...roster.requests);
-      result.updatedRow = existingRow;
-    } else if (sheet) {
-      const target = findRosterTarget_(id, sheet);
-      const roster = prepareWrites_(sheet, target, cells, false);
-      if (roster.errors) return { status: 'invalid', errors: roster.errors };
-      batch.requests.push(...roster.requests);
-      result.row = target.row;
+      const existingRow = matchingRows[0];
+      if (wasUpdating && !existingRow) break;
+      if (existingRow) wasUpdating = true;
+      // 기존 행의 드롭다운과 입력값을 조회해 갱신 대상을 정확하게 결정한다.
+      if (existingRow) sheet.from = existingRow;
+      readPages_(id, tabs, 10);
+      const call = findCallTarget_(id, log);
+      const batch = prepareWrites_(log, call, history, true);
+      if (batch.errors) return { status: 'invalid', errors: batch.errors };
+      const result = { status: 'created', callRow: call.row };
+      if (existingRow) {
+        const existing = sheet.rows[0];
+        // 처음 읽은 행 번호와 상세 조회 시점의 후보자 ID가 일치해야 한다.
+        if (!existing?.values?.length ||
+            normalizedId_(effectiveId_(existing.values[0])) !== cells[0].value) continue;
+        const target = { row: existingRow, cells: existing.values };
+        const roster = prepareWrites_(sheet, target, existingRosterCells_(cells, target), false);
+        if (roster.errors) return { status: 'invalid', errors: roster.errors };
+        batch.requests.push(...roster.requests);
+        result.updatedRow = existingRow;
+      } else if (sheet) {
+        const target = findRosterTarget_(id, sheet);
+        const roster = prepareWrites_(sheet, target, cells, false);
+        if (roster.errors) return { status: 'invalid', errors: roster.errors };
+        batch.requests.push(...roster.requests);
+        result.row = target.row;
+      }
+      batch.requests.push(...receipt.requests(result));
+      if (existingRow && !verifyRosterRow_(id, sheet, existingRow, cells[0].value)) continue;
+      Sheets.Spreadsheets.batchUpdate({ requests: batch.requests }, id);
+      return result;
     }
-    batch.requests.push(...receipt.requests(result));
-    Sheets.Spreadsheets.batchUpdate({ requests: batch.requests }, id);
-    return result;
+    return { status: 'invalid', errors: { form: '등록 중 명부의 후보자 행 위치가 변경되었습니다. 시트를 확인한 뒤 다시 등록해 주세요.' } };
   } finally {
     lock.releaseLock();
   }

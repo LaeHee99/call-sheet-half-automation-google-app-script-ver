@@ -136,7 +136,15 @@ function fakeSheet(rows) {
         const data = history ? state.log : rows;
         const ids = history ? state.logIds || [] : state.ids;
         const rowData = block
-          ? data.slice(block[1]-6,block[2]-5).map(values=>({values}))
+          ? data.slice(block[1]-6,block[2]-5).map((values,index)=>{
+              // 실제 Sheets 응답은 상세 범위에서도 A열의 계산 결과를 반환한다.
+              const current=values[0]?.userEnteredValue;
+              const id=current?.stringValue ?? current?.numberValue ?? ids[Number(block[1])-6+index]?.[0];
+              const detailed=values.slice();
+              if(!history && id!=null) detailed[0]={...detailed[0],effectiveValue:
+                typeof id==='number'?{numberValue:id}:{stringValue:id}};
+              return {values:detailed};
+            })
           : ids.map(([v]) => v == null ? {} : {values:[{effectiveValue:
               typeof v === 'number' ? {numberValue:v} : {stringValue:v}}]});
         return {properties,data:[{rowData}]};
@@ -515,4 +523,59 @@ test('명부에서 동일 ID가 여러 행에 있거나 기존 행 드롭다운�
   invalid.ids=[['01234567']];
   assert.equal(submit(match,'WRITE').status,'invalid');
   assert.equal(invalid.writes.length,0);
+});
+
+test('ID 목록과 상세 행의 후보자가 다르면 다른 후보자에 덮어쓰지 않는다', () => {
+  const row=template();
+  row[0].userEnteredValue={stringValue:'99999999'};
+  const state=fakeSheet([row]);
+  state.ids=[['01234567']];
+  const result=submit(match,'WRITE');
+  assert.equal(result.status,'invalid');
+  assert.match(result.errors.form,/후보자 행 위치/);
+  assert.equal(state.writes.length,0);
+  assert.equal(state.released,1);
+});
+
+test('저장 직전 명부에서 후보자가 이동하면 새 행을 다시 탐색해 정확한 행을 갱신한다', () => {
+  const a=template(), b=template();
+  a[0].userEnteredValue={stringValue:'01234567'};
+  b[0].userEnteredValue={stringValue:'99999999'};
+  const rows=[a,b], state=fakeSheet(rows);
+  state.ids=[['01234567'],['99999999']];
+  const get=api.Sheets.Spreadsheets.get;
+  let moved=false;
+  api.Sheets.Spreadsheets.get=(_,opt)=>{
+    // 첫 번째 상세 조회 이후 저장 직전 전체 A열 확인 때 행을 직접 정렬한 상황.
+    if(!moved && opt.ranges.length===1 && opt.ranges[0].endsWith('A6:A')){
+      moved=true;
+      rows.reverse();
+      state.ids.reverse();
+    }
+    return get(_,opt);
+  };
+  const result=submit(match,'WRITE');
+  assert.ok(moved);
+  assert.equal(result.updatedRow,7);
+  assert.equal(result.callRow,6);
+  assert.equal(state.writes.length,1);
+  assert.equal(state.released,1);
+  assert.ok(state.writes[0].filter(r=>r.updateCells?.start.sheetId===0)
+    .every(r=>r.updateCells.start.rowIndex===6));
+});
+
+test('저장 직전 후보자 ID가 중복되거나 사라지면 명부와 콜기록 모두 저장하지 않는다', () => {
+  for(const changed of [[['01234567'],['01234567']],[['99999999'],[]]]){
+    const a=template(),b=template();
+    a[0].userEnteredValue={stringValue:'01234567'};
+    const state=fakeSheet([a,b]);
+    state.ids=[['01234567'],[]];
+    const get=api.Sheets.Spreadsheets.get;
+    api.Sheets.Spreadsheets.get=(_,opt)=>{
+      if(opt.ranges.length===1&&opt.ranges[0].endsWith('A6:A')) state.ids=changed;
+      return get(_,opt);
+    };
+    assert.equal(submit(match,'WRITE').status,'invalid');
+    assert.equal(state.writes.length,0);
+  }
 });
