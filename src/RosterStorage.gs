@@ -43,18 +43,66 @@ function matchingRosterRows_(rows, candidateId) {
     normalizedId_(value) === candidateId ? [CONFIG.FIRST_DATA_ROW + index] : []);
 }
 
-// 기존 행에 쓸 직전 현재 전체 A열을 다시 확인한다. 다른 프로그램이나 시트 직접
-// 편집자는 ScriptLock의 적용 대상이 아니므로 조회 후 쓰기 사이의 위험을 줄이기 위함이다.
-function verifyRosterRow_(id, sheet, row, candidateId) {
+// 같은 시트에 여러 범위를 요청하면 GridData가 여러 개 반환될 수 있다.
+function requestedGrid_(sheet, row, column) {
+  return sheet?.data?.find(data =>
+    (data.startRow || 0) === row - 1 && (data.startColumn || 0) === column - 1);
+}
+
+function preparedCallRow_(cells) {
+  return CALL_FORMULAS.every(c => hasFormula_(cells, c)) &&
+    [2, 5, 6, 7, 9, 10].every(c => cells[c-1]?.dataValidation?.condition?.type === 'ONE_OF_LIST');
+}
+
+function occupiedCallRow_(cells) {
+  return cells.some((cell, index) => cell.userEnteredValue &&
+    !(CALL_FORMULAS.includes(index+1) && hasFormula_(cells, index+1)));
+}
+
+// 저장 직전 콜기록의 전체 ID와 대상 행, 기존 명부의 전체 ID를 함께 확인한다.
+// 시트 직접 편집자는 ScriptLock으로 잠글 수 없어 조회 후 쓰기 사이의 위험을 줄인다.
+function verifyWriteTargets_(id, log, call, history, roster, existingRow, candidateId) {
+  const templateRow = call.expand ? call.sourceRow : call.row;
+  const ranges = [
+    log.prefix + 'C' + CONFIG.FIRST_DATA_ROW + ':C',
+    log.prefix + 'A' + templateRow + ':U' + templateRow,
+  ];
+  // 중간에 양식을 삽입한다면 그 위치가 여전히 빈 구간인지도 확인한다.
+  const inserting = call.expand && call.row <= log.last;
+  if (inserting) ranges.push(log.prefix + 'A' + call.row + ':U' + call.row);
+  if (existingRow) ranges.push(roster.prefix + 'A' + CONFIG.FIRST_DATA_ROW + ':A');
   const response = Sheets.Spreadsheets.get(id, {
-    ranges: [sheet.prefix + 'A' + CONFIG.FIRST_DATA_ROW + ':A'],
-    fields: 'sheets(properties(sheetId),data(rowData(values(effectiveValue))))',
+    ranges,
+    fields: 'sheets(properties(sheetId,gridProperties(rowCount,columnCount)),data(startRow,startColumn,rowData(values(userEnteredValue,effectiveValue,dataValidation))))',
   });
-  const current = response.sheets.find(s => s.properties.sheetId === sheet.sheetId);
-  if (!current?.data?.[0]) return false;
-  const ids = (current.data[0].rowData || []).map(data => effectiveId_(data.values?.[0]));
-  const matchingRows = matchingRosterRows_(ids, candidateId);
-  return matchingRows.length === 1 && matchingRows[0] === row;
+  const currentLog = response.sheets.find(s => s.properties.sheetId === log.sheetId);
+  const grid = currentLog?.properties?.gridProperties;
+  if (!grid || grid.rowCount !== log.last || grid.columnCount !== log.width) return false;
+
+  const idsData = requestedGrid_(currentLog, CONFIG.FIRST_DATA_ROW, 3);
+  const template = requestedGrid_(currentLog, templateRow, 1)?.rowData?.[0]?.values;
+  if (!idsData || !template || !preparedCallRow_(template)) return false;
+  const ids = (idsData.rowData || []).map(row => effectiveId_(row.values?.[0]));
+  while (ids.length && ids[ids.length - 1] === '') ids.pop();
+  // 뒤의 기록이 먼저 채워졌다면 그 다음 위치부터 다시 찾는다.
+  if (call.row < CONFIG.FIRST_DATA_ROW + ids.length) return false;
+  if (!call.expand && occupiedCallRow_(template)) return false;
+  if (inserting) {
+    const insertion = requestedGrid_(currentLog, call.row, 1);
+    if (!insertion || occupiedCallRow_(insertion.rowData?.[0]?.values || [])) return false;
+  }
+  // 저장 계획을 만든 뒤 드롭다운이 변경됐어도 최신 선택 규칙을 적용한다.
+  if (prepareWrites_(log, { row: call.row, cells: template }, history, true).errors) return false;
+
+  if (existingRow) {
+    const currentRoster = response.sheets.find(s => s.properties.sheetId === roster.sheetId);
+    const data = requestedGrid_(currentRoster, CONFIG.FIRST_DATA_ROW, 1);
+    if (!data) return false;
+    const rosterIds = (data.rowData || []).map(row => effectiveId_(row.values?.[0]));
+    const matchingRows = matchingRosterRows_(rosterIds, candidateId);
+    if (matchingRows.length !== 1 || matchingRows[0] !== existingRow) return false;
+  }
+  return true;
 }
 
 // 잠금 대기 중 다른 등록이 행을 확장할 수 있어 ID와 행 수는 잠금 후 다시 읽는다.
@@ -187,10 +235,8 @@ function findCallTarget_(id, sheet) {
     for (let i = 0; i < rows.length; i++) {
       const cells = rows[i].values || [];
       const row = from + i;
-      const ready = CALL_FORMULAS.every(c => hasFormula_(cells, c)) &&
-        [2, 5, 6, 7, 9, 10].every(c => cells[c-1]?.dataValidation?.condition?.type === 'ONE_OF_LIST');
-      const occupied = cells.some((cell, j) => cell.userEnteredValue &&
-        !(CALL_FORMULAS.includes(j+1) && hasFormula_(cells, j+1)));
+      const ready = preparedCallRow_(cells);
+      const occupied = occupiedCallRow_(cells);
       if (!ready) {
         if (occupied) template = null;
         continue;
@@ -296,11 +342,11 @@ function saveCandidate_(cells, history, requestId) {
         result.row = target.row;
       }
       batch.requests.push(...receipt.requests(result));
-      if (existingRow && !verifyRosterRow_(id, sheet, existingRow, cells[0].value)) continue;
+      if (!verifyWriteTargets_(id, log, call, history, sheet, existingRow, cells[0]?.value)) continue;
       Sheets.Spreadsheets.batchUpdate({ requests: batch.requests }, id);
       return result;
     }
-    return { status: 'invalid', errors: { form: '등록 중 명부의 후보자 행 위치가 변경되었습니다. 시트를 확인한 뒤 다시 등록해 주세요.' } };
+    return { status: 'invalid', errors: { form: '등록 중 콜기록 또는 명부의 후보자 행 위치가 변경되었습니다. 시트를 확인한 뒤 다시 등록해 주세요.' } };
   } finally {
     lock.releaseLock();
   }

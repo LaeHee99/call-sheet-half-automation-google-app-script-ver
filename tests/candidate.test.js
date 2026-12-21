@@ -127,7 +127,7 @@ function fakeSheet(rows) {
   api.Sheets = { Spreadsheets: {
     get: (_, opt) => {
       state.reads.push(opt.ranges);
-      const sheets = Array.from(opt.ranges, range => {
+      const requestedSheets = Array.from(opt.ranges, range => {
         const history = range.startsWith("'1.");
         const tab = history ? log : sheet;
         const properties = {sheetId:tab.getSheetId(),gridProperties:{
@@ -147,8 +147,17 @@ function fakeSheet(rows) {
             })
           : ids.map(([v]) => v == null ? {} : {values:[{effectiveValue:
               typeof v === 'number' ? {numberValue:v} : {stringValue:v}}]});
-        return {properties,data:[{rowData}]};
+        const startRow=block?Number(block[1])-1:5;
+        const startColumn=block||!history?0:2;
+        return {properties,data:[{startRow,startColumn,rowData}]};
       }).reverse();
+      // Sheets API는 하나의 탭에서 요청한 여러 범위를 data 배열에 묶어서 반환한다.
+      const sheets=[];
+      for(const requested of requestedSheets){
+        const found=sheets.find(s=>s.properties.sheetId===requested.properties.sheetId);
+        if(found) found.data.push(...requested.data);
+        else sheets.push(requested);
+      }
       return {sheets,developerMetadata:state.metadata};
     },
     batchUpdate: ({requests}) => {
@@ -430,14 +439,14 @@ test('추가 열이 있고 마지막에 양식 없는 행이 있어도 그 위�
   assert.equal(copy.destination.endColumnIndex,22);
 });
 
-test('두 탭을 두 번의 조회로 처리하고 재전송은 이력만 확인한다', () => {
+test('두 탭의 조회와 저장 직전 검증을 묶고 재전송은 이력만 확인한다', () => {
   const state = fakeSheet(Array.from({length:20}, template));
   assert.equal(submit(match,'WRITE').row,6);
-  assert.equal(state.reads.length,2);
+  assert.equal(state.reads.length,3);
   assert.equal(state.reads[0].length,2);
   assert.match(state.reads[1][1],/A6:V15$/);
   assert.equal(submit(match,'WRITE').replayed,true);
-  assert.equal(state.reads.length,3);
+  assert.equal(state.reads.length,4);
   assert.equal(state.writes.length,1);
 });
 
@@ -547,7 +556,7 @@ test('저장 직전 명부에서 후보자가 이동하면 새 행을 다시 탐
   let moved=false;
   api.Sheets.Spreadsheets.get=(_,opt)=>{
     // 첫 번째 상세 조회 이후 저장 직전 전체 A열 확인 때 행을 직접 정렬한 상황.
-    if(!moved && opt.ranges.length===1 && opt.ranges[0].endsWith('A6:A')){
+    if(!moved && opt.fields.includes('startRow') && opt.ranges.some(r=>r.endsWith('A6:A'))){
       moved=true;
       rows.reverse();
       state.ids.reverse();
@@ -572,10 +581,92 @@ test('저장 직전 후보자 ID가 중복되거나 사라지면 명부와 콜�
     state.ids=[['01234567'],[]];
     const get=api.Sheets.Spreadsheets.get;
     api.Sheets.Spreadsheets.get=(_,opt)=>{
-      if(opt.ranges.length===1&&opt.ranges[0].endsWith('A6:A')) state.ids=changed;
+      if(opt.fields.includes('startRow') && opt.ranges.some(r=>r.endsWith('A6:A'))) state.ids=changed;
       return get(_,opt);
     };
     assert.equal(submit(match,'WRITE').status,'invalid');
     assert.equal(state.writes.length,0);
   }
+});
+
+test('저장 직전 콜기록 대상 행이 채워졌으면 다음 빈 행으로 다시 계획한다', () => {
+  const state=fakeSheet([template()]);
+  state.ids=[['01234567']];
+  state.log.push(logTemplate());
+  const get=api.Sheets.Spreadsheets.get;
+  let changed=false;
+  api.Sheets.Spreadsheets.get=(_,opt)=>{
+    if(!changed && opt.fields.includes('startRow')){
+      changed=true;
+      state.log[0][2].userEnteredValue={stringValue:'99999999'};
+      state.logIds=[['99999999']];
+    }
+    return get(_,opt);
+  };
+  const result=submit(match,'WRITE');
+  assert.equal(result.callRow,7);
+  assert.equal(result.updatedRow,6);
+  assert.equal(state.writes.length,1);
+  const logWrites=state.writes[0].filter(r=>r.updateCells?.start.sheetId===12);
+  assert.ok(logWrites.every(r=>r.updateCells.start.rowIndex===6));
+  assert.equal(state.log[0][2].userEnteredValue.stringValue,'99999999');
+  assert.equal(state.released,1);
+});
+
+test('콜기록 C열이 비어 있어도 K열 수기 입력이 생기면 기존 행을 건너뛴다', () => {
+  const state=fakeSheet([]);
+  state.log.push(logTemplate());
+  const get=api.Sheets.Spreadsheets.get;
+  let changed=false;
+  api.Sheets.Spreadsheets.get=(_,opt)=>{
+    if(!changed && opt.fields.includes('startRow')){
+      changed=true;
+      state.log[0][10].userEnteredValue={stringValue:'수기 업무 메모'};
+    }
+    return get(_,opt);
+  };
+  const result=submit({...baseCall,outcome:'보류'},'WRITE');
+  assert.equal(result.callRow,7);
+  assert.ok(state.writes[0].filter(r=>r.updateCells).every(r=>r.updateCells.start.rowIndex===6));
+});
+
+test('콜기록 확장 직전 다른 직원이 새 빈 양식 행을 추가하면 기존 새 행을 사용한다', () => {
+  const state=fakeSheet([]);
+  state.logIds=[['99999999']];
+  state.log[0][2].userEnteredValue={stringValue:'99999999'};
+  const get=api.Sheets.Spreadsheets.get;
+  let changed=false;
+  api.Sheets.Spreadsheets.get=(_,opt)=>{
+    if(!changed && opt.fields.includes('startRow')){
+      changed=true;
+      state.log.push(logTemplate());
+    }
+    return get(_,opt);
+  };
+  const result=submit({...baseCall,outcome:'보류'},'WRITE');
+  assert.equal(result.callRow,7);
+  assert.equal(state.writes.length,1);
+  assert.equal(state.writes[0].some(r=>r.appendDimension||r.insertDimension),false);
+});
+
+test('콜기록 대상 행이 반복해 채워지면 두 탭 모두 저장하지 않고 오류로 종료한다', () => {
+  const state=fakeSheet([template()]);
+  state.log.push(logTemplate(),logTemplate());
+  const get=api.Sheets.Spreadsheets.get;
+  let changed=0;
+  api.Sheets.Spreadsheets.get=(_,opt)=>{
+    if(opt.fields.includes('startRow')){
+      const index=changed++;
+      const id=String(99999990+index);
+      state.log[index][2].userEnteredValue={stringValue:id};
+      state.logIds=(state.logIds||[]).concat([[id]]);
+    }
+    return get(_,opt);
+  };
+  const result=submit(match,'WRITE');
+  assert.equal(changed,2);
+  assert.equal(result.status,'invalid');
+  assert.match(result.errors.form,/콜기록 또는 명부/);
+  assert.equal(state.writes.length,0);
+  assert.equal(state.released,1);
 });
