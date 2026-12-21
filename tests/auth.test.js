@@ -263,3 +263,9 @@ test('유효한 세션만 최근 입력 기준으로 연장하고 단순 조회�
   api.logoutSession(another);
   assert.throws(()=>api.checkSession(another,0),/AUTH_REQUIRED/);
 });
+
+test('배포 매니페스트는 스프레드시트 읽기 및 쓰기 권한만 명시한다', () => {
+  const manifest=JSON.parse(read('appsscript.json'));
+  assert.deepEqual(manifest.oauthScopes,['https://www.googleapis.com/auth/spreadsheets']);
+  assert.deepEqual(manifest.dependencies.enabledAdvancedServices,[{userSymbol:'Sheets',serviceId:'sheets',version:'v4'}]);
+});
