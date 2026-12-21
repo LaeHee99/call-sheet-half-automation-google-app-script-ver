@@ -1,256 +1,236 @@
-<!DOCTYPE html>
+<!doctype html>
 <html lang="ko">
+  <head>
+    <base target="_top" />
+    <meta charset="UTF-8" />
 
-<head>
-  <base target="_top">
-  <meta charset="UTF-8">
+    <!-- 공통 CSS 불러오기 -->
+    <?!= include_('Style'); ?>
+  </head>
 
-  <!-- 공통 CSS 불러오기 -->
-  <?!= include_('Style'); ?>
-</head>
-
-<body>
-
-  <section id="login-panel" class="panel" hidden style="width:min(92%,25rem);margin:12vh auto">
-    <p style="color:var(--brand);font-weight:700">Intalk Care</p>
-    <h1 style="margin:.3rem 0 1.5rem">후보자 콜 등록</h1>
-    <form id="login-form">
-      <label for="app-password">공용 비밀번호</label>
-      <input id="app-password" type="password" required minlength="4" maxlength="30" autocomplete="off"
-        style="min-width:0;border:1px solid var(--line);border-radius:.5rem;padding:.7rem">
-      <button id="login-button" type="submit">접속하기</button>
-      <p id="login-status" role="status" style="color:var(--error)"></p>
-    </form>
-  </section>
-  <p id="opening" role="status" style="text-align:center;margin-top:15vh">접속 확인 중…</p>
-  <main class="workspace" id="workspace" hidden>
-
-    <!-- 상단 헤더 -->
-    <header class="page-header">
-
-      <div>
-        <h1>후보자 콜 등록</h1>
-        <p>연락 결과에 따라 필요한 항목만 표시됩니다.</p>
-      </div>
-
-      <div class="connection">
-        <button type="button" id="logout" class="text-button" hidden>로그아웃</button>
-
-  <!-- 현재 연결 상태 -->
-  <span class="badge" id="mode">
-    연결 확인 중
-  </span>
-
-  <!-- 구글 시트 연결 확인 -->
-  <button
-    type="button"
-    id="check-sheet"
-    class="text-button"
-    disabled
-  >
-    시트 연결 확인
-  </button>
-
-</div>
-
-    </header>
-
-    <p id="sheet-status" role="status" aria-live="polite"></p>
-
-
-    <!-- 상담 등록 폼 -->
-    <form id="registration">
-
-      <fieldset id="entry-fields" disabled>
-      <!-- 후보자 기본 정보 -->
-      <section class="panel" aria-labelledby="candidate-heading">
-
-        <h2 id="candidate-heading">후보자</h2>
-
-        <div class="form-grid identity">
-
-          <!-- 후보자 ID -->
-          <div class="id-group">
-
-            <label for="candidate-id">
-              후보자 ID
-              <span class="required">필수</span>
-            </label>
-
-            <input
-              id="candidate-id"
-              name="candidateId"
-              type="text"
-              inputmode="numeric"
-              maxlength="8"
-              pattern="[0-9]{8}"
-              autocomplete="off"
-              spellcheck="false"
-              placeholder="전화번호 뒤 8자리"
-              required
-            >
-
-            <p class="field-error" data-error="candidateId"></p>
-
-          </div>
-
-
-          <div>
-            <label for="date">연락 일시 <span class="required">필수</span></label>
-            <input id="date" type="date" name="date" required>
-            <p class="field-error" data-error="date"></p>
-          </div>
-
-          <!-- 콜 담당자 -->
-          <div>
-
-            <label for="owner">
-              콜 담당자
-              <span class="required">필수</span>
-            </label>
-
-            <input
-              id="owner"
-              name="owner"
-              type="text"
-              maxlength="50"
-              autocomplete="off"
-              list="owner-suggestions"
-              required
-            >
-
-            <datalist id="owner-suggestions"></datalist>
-
-            <p class="field-error" data-error="owner"></p>
-
-          </div>
-
+  <body>
+    <section
+      id="login-panel"
+      class="panel"
+      hidden
+      style="width: min(92%, 25rem); margin: 12vh auto"
+    >
+      <p style="color: var(--brand); font-weight: 700">Intalk Care</p>
+      <h1 style="margin: 0.3rem 0 1.5rem">후보자 콜 등록</h1>
+      <form id="login-form">
+        <label for="app-password">공용 비밀번호</label>
+        <input
+          id="app-password"
+          type="password"
+          required
+          minlength="4"
+          maxlength="30"
+          autocomplete="off"
+          style="
+            min-width: 0;
+            border: 1px solid var(--line);
+            border-radius: 0.5rem;
+            padding: 0.7rem;
+          "
+        />
+        <button id="login-button" type="submit">접속하기</button>
+        <p id="login-status" role="status" style="color: var(--error)"></p>
+      </form>
+    </section>
+    <p id="opening" role="status" style="text-align: center; margin-top: 15vh">접속 확인 중…</p>
+    <main class="workspace" id="workspace" hidden>
+      <!-- 상단 헤더 -->
+      <header class="page-header">
+        <div>
+          <h1>후보자 콜 등록</h1>
+          <p>연락 결과에 따라 필요한 항목만 표시됩니다.</p>
         </div>
 
-      </section>
+        <div class="connection">
+          <button type="button" id="logout" class="text-button" hidden>로그아웃</button>
 
+          <!-- 현재 연결 상태 -->
+          <span class="badge" id="mode"> 연결 확인 중 </span>
 
-      <section class="panel" aria-labelledby="contact-heading">
-        <h2 id="contact-heading">연락 내용</h2>
-        <div class="call-fields">
-          <div data-choice-field="channel"></div>
-          <div data-choice-field="contact"></div>
-          <div data-choice-field="outcome"></div>
-          <fieldset id="notes">
-            <label for="memo">메모</label>
-            <label id="sms-line" hidden><input type="checkbox" id="sms"> 문자 발송 완료</label>
-            <p id="clock" role="status"></p>
-            <button id="retry" type="button" hidden>서버 시간 다시 받기</button>
-            <textarea id="memo" name="memo" maxlength="2000" rows="3"></textarea>
-            <p class="field-error" data-error="memo"></p>
-          </fieldset>
-          <fieldset id="refusal" class="call-fields" hidden disabled>
-            <div data-choice-field="scope"></div>
-            <div data-choice-field="reason"></div>
-          </fieldset>
+          <!-- 구글 시트 연결 확인 -->
+          <button type="button" id="check-sheet" class="text-button" disabled>
+            시트 연결 확인
+          </button>
         </div>
-      </section>
+      </header>
 
-      <!-- 숨긴 입력들은 검증과 FormData 양쪽에서 제외한다. -->
-      <fieldset class="panel" id="matching" aria-labelledby="choices-heading" hidden disabled>
+      <p id="sheet-status" role="status" aria-live="polite"></p>
 
-        <h2 id="choices-heading">고관여 후보자 상담 내용</h2>
+      <!-- 상담 등록 폼 -->
+      <form id="registration">
+        <fieldset id="entry-fields" disabled>
+          <!-- 후보자 기본 정보 -->
+          <section class="panel" aria-labelledby="candidate-heading">
+            <h2 id="candidate-heading">후보자</h2>
 
-        <div class="form-grid">
+            <div class="form-grid identity">
+              <!-- 후보자 ID -->
+              <div class="id-group">
+                <label for="candidate-id">
+                  후보자 ID
+                  <span class="required">필수</span>
+                </label>
 
-          <!-- 희망 월수입 -->
-          <div
-            class="script-full-width"
-            data-choice-field="earnings">
-          </div>
+                <input
+                  id="candidate-id"
+                  name="candidateId"
+                  type="text"
+                  inputmode="numeric"
+                  maxlength="8"
+                  pattern="[0-9]{8}"
+                  autocomplete="off"
+                  spellcheck="false"
+                  placeholder="전화번호 뒤 8자리"
+                  required
+                />
 
-          <!-- 활동 가능 시간 -->
-          <div data-choice-field="hours"></div>
+                <p class="field-error" data-error="candidateId"></p>
+              </div>
 
-          <!-- 본업 여부 -->
-          <div data-choice-field="employment"></div>
+              <div>
+                <label for="date">연락 일시 <span class="required">필수</span></label>
+                <input id="date" type="date" name="date" required />
+                <p class="field-error" data-error="date"></p>
+              </div>
 
-          <!-- 활동 시작 시점 -->
-          <div data-choice-field="start"></div>
+              <!-- 콜 담당자 -->
+              <div>
+                <label for="owner">
+                  콜 담당자
+                  <span class="required">필수</span>
+                </label>
 
-          <!-- 보험 경력 -->
-          <div data-choice-field="experience"></div>
+                <input
+                  id="owner"
+                  name="owner"
+                  type="text"
+                  maxlength="50"
+                  autocomplete="off"
+                  list="owner-suggestions"
+                  required
+                />
 
-          <!-- 자격증 -->
-          <div data-choice-field="license"></div>
+                <datalist id="owner-suggestions"></datalist>
 
-          <!-- 현직 설계사 여부 -->
-          <div data-choice-field="currentAgent"></div>
+                <p class="field-error" data-error="owner"></p>
+              </div>
+            </div>
+          </section>
 
+          <section class="panel" aria-labelledby="contact-heading">
+            <h2 id="contact-heading">연락 내용</h2>
+            <div class="call-fields">
+              <div data-choice-field="channel"></div>
+              <div data-choice-field="contact"></div>
+              <div data-choice-field="outcome"></div>
+              <fieldset id="notes">
+                <label for="memo">메모</label>
+                <label id="sms-line" hidden
+                  ><input type="checkbox" id="sms" /> 문자 발송 완료</label
+                >
+                <p id="clock" role="status"></p>
+                <button id="retry" type="button" hidden>서버 시간 다시 받기</button>
+                <textarea id="memo" name="memo" maxlength="2000" rows="3"></textarea>
+                <p class="field-error" data-error="memo"></p>
+              </fieldset>
+              <fieldset id="refusal" class="call-fields" hidden disabled>
+                <div data-choice-field="scope"></div>
+                <div data-choice-field="reason"></div>
+              </fieldset>
+            </div>
+          </section>
 
-          <!-- 희망 조건 -->
-          <div>
+          <!-- 숨긴 입력들은 검증과 FormData 양쪽에서 제외한다. -->
+          <fieldset class="panel" id="matching" aria-labelledby="choices-heading" hidden disabled>
+            <h2 id="choices-heading">고관여 후보자 상담 내용</h2>
 
-            <label for="conditions">희망 조건</label>
+            <div class="form-grid">
+              <!-- 희망 월수입 -->
+              <div class="script-full-width" data-choice-field="earnings"></div>
 
+              <!-- 활동 가능 시간 -->
+              <div data-choice-field="hours"></div>
+
+              <!-- 본업 여부 -->
+              <div data-choice-field="employment"></div>
+
+              <!-- 활동 시작 시점 -->
+              <div data-choice-field="start"></div>
+
+              <!-- 보험 경력 -->
+              <div data-choice-field="experience"></div>
+
+              <!-- 자격증 -->
+              <div data-choice-field="license"></div>
+
+              <!-- 현직 설계사 여부 -->
+              <div data-choice-field="currentAgent"></div>
+
+              <!-- 희망 조건 -->
+              <div>
+                <label for="conditions">희망 조건</label>
+
+                <textarea
+                  id="conditions"
+                  name="conditions"
+                  maxlength="100"
+                  rows="3"
+                  placeholder="예: 재택 위주, 본사 방문 월 1회 이내"
+                ></textarea>
+
+                <p class="field-error" data-error="conditions"></p>
+              </div>
+
+              <!-- 고려 사항 -->
+              <div data-choice-field="considerations"></div>
+
+              <!-- 이동 가능 지역 -->
+              <div data-choice-field="area"></div>
+
+              <!-- 미팅 가능 시간 -->
+              <div data-choice-field="meeting"></div>
+
+              <!-- 연락 가능 시간 -->
+              <div data-choice-field="phone"></div>
+            </div>
+
+            <div data-choice-field="consent"></div>
+            <h2 id="record-heading">통화 기록 · 콜기록 H열</h2>
             <textarea
-              id="conditions"
-              name="conditions"
-              maxlength="100"
-              rows="3"
-              placeholder="예: 재택 위주, 본사 방문 월 1회 이내"
+              id="record-text"
+              rows="11"
+              aria-labelledby="record-heading"
+              readonly
             ></textarea>
+          </fieldset>
+        </fieldset>
 
-            <p class="field-error" data-error="conditions"></p>
+        <section class="actions" aria-label="등록">
+          <span id="destination">후보자콜기록</span>
+          <!-- 서버 모드를 확인할 때까지 비활성화 -->
+          <button id="submit" type="submit" disabled>불러오는 중</button>
 
-          </div>
+          <button type="button" id="discard" hidden>입력 지우고 새로 시작</button>
+          <p id="result" role="status" aria-live="polite"></p>
+        </section>
 
+        <section id="mapping" class="panel" aria-labelledby="mapping-title" hidden>
+          <h2 id="mapping-title">입력할 셀 미리보기</h2>
+          <p>
+            시트에는 저장되지 않습니다. 기존 고관여 후보자는 등록 시 기존 행을 갱신하며, 미입력 상담
+            항목의 수동 값은 삭제합니다. 자동 채움 수식은 유지합니다.
+          </p>
+          <dl id="mapping-list"></dl>
+        </section>
+      </form>
+    </main>
 
-          <!-- 고려 사항 -->
-          <div data-choice-field="considerations"></div>
-
-          <!-- 이동 가능 지역 -->
-          <div data-choice-field="area"></div>
-
-          <!-- 미팅 가능 시간 -->
-          <div data-choice-field="meeting"></div>
-
-          <!-- 연락 가능 시간 -->
-          <div data-choice-field="phone"></div>
-
-
-        </div>
-
-        <div data-choice-field="consent"></div>
-        <h2 id="record-heading">통화 기록 · 콜기록 H열</h2>
-        <textarea id="record-text" rows="11" aria-labelledby="record-heading" readonly></textarea>
-      </fieldset>
-
-      </fieldset>
-
-      <section class="actions" aria-label="등록">
-        <span id="destination">후보자콜기록</span>
-        <!-- 서버 모드를 확인할 때까지 비활성화 -->
-        <button id="submit" type="submit" disabled>
-          불러오는 중
-        </button>
-
-        <button type="button" id="discard" hidden>입력 지우고 새로 시작</button>
-        <p id="result" role="status" aria-live="polite"></p>
-
-      </section>
-
-      <section id="mapping" class="panel" aria-labelledby="mapping-title" hidden>
-        <h2 id="mapping-title">입력할 셀 미리보기</h2>
-        <p>시트에는 저장되지 않습니다. 기존 고관여 후보자는 등록 시 기존 행을 갱신하며, 미입력 상담 항목의 수동 값은 삭제합니다. 자동 채움 수식은 유지합니다.</p>
-        <dl id="mapping-list"></dl>
-      </section>
-    </form>
-
-
-  </main>
-
-
-  <!-- JavaScript 파일 불러오기 -->
-  <?!= include_('CallRecord'); ?>
-  <?!= include_('Retry'); ?>
-  <?!= include_('Script'); ?>
-
-</body>
-
+    <!-- JavaScript 파일 불러오기 -->
+    <?!= include_('CallRecord'); ?> <?!= include_('Retry'); ?> <?!= include_('Script'); ?>
+  </body>
 </html>
