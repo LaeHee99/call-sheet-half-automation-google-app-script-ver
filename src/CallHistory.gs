@@ -27,8 +27,7 @@ function validateCall_(input) {
     { key: 'candidateId', label: '후보자 ID', type: 'text', required: true, maxLength: 8 });
   if (matched) {
     fields.push(...getCandidateOptions_(),
-      { key: 'conditions', label: '희망 조건', maxLength: 100 },
-      { key: 'matching', label: 'GA 매칭 세부 시점', type: 'text', maxLength: 160 });
+      { key: 'conditions', label: '희망 조건', maxLength: 100 });
   } else {
     fields.push(getCandidateOptions_().find(f => f.key === 'owner'),
       { key: 'memo', label: '메모', required: rejected || input?.outcome === '재컨택', maxLength: 2000 });
@@ -50,7 +49,7 @@ function validateCall_(input) {
   if (v.outcome === '재컨택' && v.contact !== '부재' && /재연락 요청 시간\s*[:：]?\s*$/.test(v.memo)) {
     return { errors: { memo: '요청받은 재연락 시간을 적어 주세요.' } };
   }
-  const memo = matched ? buildCallRecord_(v, v.matching) : v.memo;
+  const memo = matched ? buildCallRecord_(v) : v.memo;
   const row = [v.date, v.owner, v.candidateId, null, v.channel, v.contact, v.outcome, memo, v.scope, v.reason];
   const history = row.map((value, i) => ({
     value, column: i + 1, label: CALL_HEADERS[i], letter: String.fromCharCode(65 + i)
@@ -62,10 +61,9 @@ function validateCall_(input) {
  * 상담 입력값을 통화 기록 형식으로 변환한다.
  *
  * @param {Object} data 상담 입력 데이터
- * @param {string} matching GA 매칭 세부 시점
  * @return {string} 완성된 통화 기록
  */
-function buildCallRecord_(data, matching) {
+function buildCallRecord_(data) {
 
   // 활동 시작 시점
   const start = data.start;
@@ -85,7 +83,7 @@ function buildCallRecord_(data, matching) {
 
     [
       'GA 매칭',
-      matching || (start === '바로' ? '바로 가능' : start)
+      start === '바로' ? '바로 가능' : start
     ],
 
     ['통화 가능 시간대', data.phone],

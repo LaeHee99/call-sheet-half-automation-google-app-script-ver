@@ -631,7 +631,7 @@
     memo.placeholder = outcome === '거절' ? '거절 사유를 입력해 주세요' : '연락 내용을 입력해 주세요';
     if (match) {
       const data = Object.fromEntries(new FormData(form));
-      byId('record-text').value = buildCallRecord(data, data.matching.trim());
+      byId('record-text').value = buildCallRecord(data);
     }
     updateButton();
   }

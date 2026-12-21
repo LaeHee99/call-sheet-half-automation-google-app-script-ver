@@ -270,13 +270,13 @@ test('부재, 재컨택, 거절과 기타 결과별 기록 열 검증', () => {
 
 test('두 탭을 단일 요청으로 기록하고 H열의 열 가지 항목을 서버에서 계산', () => {
   const state = fakeSheet([template()]);
-  submit({...match, matching:'시험 후'},'WRITE');
+  submit(match,'WRITE');
   assert.equal(state.writes.length,1);
   const ops = state.writes[0].filter(o=>o.updateCells).map(o=>o.updateCells);
   assert.ok(ops.some(o=>o.start.sheetId===0));
   const h = ops.find(o=>o.start.sheetId===12 && o.start.columnIndex===7).rows[0].values[0].userEnteredValue.stringValue;
   assert.equal(h.split('\n').length,10);
-  assert.match(h,/GA 매칭 : 시험 후/);
+  assert.match(h,/GA 매칭 : 바로 가능/);
   assert.match(h,/특이사항 : 본업 병행/);
 });
 
@@ -316,7 +316,7 @@ test('화면의 H열 미리보기와 서버 저장용 메모 형식 일치', () 
   const html = fs.readFileSync('src/CallRecord.html', 'utf8');
   vm.runInContext(html.slice(html.indexOf('>') + 1, html.lastIndexOf('</script>')), client);
   for (const data of [minimum, full, {...full, conditions:'원격\n저녁'}]) {
-    assert.equal(client.buildCallRecord(data,''), api.buildCallRecord_(data,''));
+    assert.equal(client.buildCallRecord(data), api.buildCallRecord_(data));
   }
 });
 
@@ -437,4 +437,17 @@ test('첫 구간에 빈 양식이 없으면 해당 탭만 추가 조회한다', 
   assert.equal(submit(match,'WRITE').row,16);
   assert.equal(state.reads[2].length,1);
   assert.match(state.reads[2][0],/A16:V16$/);
+});
+
+test('활동 시작 시점으로 명부 N열과 콜기록 참여의사 및 GA 매칭을 함께 생성한다', () => {
+  for (const start of ['바로','1개월 안','3개월 안','미정','']) {
+    const checked=api.validateCall_({...match,start});
+    assert.equal(checked.errors,undefined);
+    const memo=checked.history.find(c=>c.letter==='H').value;
+    const expected=start||'확인 필요';
+    assert.ok(memo.includes('- 참여의사 : '+expected+'\n'));
+    assert.ok(memo.includes('- GA 매칭 : '+(start==='바로'?'바로 가능':expected)+'\n'));
+    assert.equal(checked.roster.find(c=>c.letter==='N')?.value,start||undefined);
+  }
+  assert.ok(api.validateCall_({...match,matching:'시험 후'}).errors.form);
 });

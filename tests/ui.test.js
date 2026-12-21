@@ -209,3 +209,20 @@ test('매칭 희망을 펼칠 때만 월수입 선택지가 보이는 최소 위
   frames.shift()();
   assert.deepEqual(moves,[100,202]); // 다음 프레임 전에 접은 경우
 });
+
+test('GA 매칭 추가 입력 없이 활동 시작 시점만 선택하면 미리보기와 전송값이 갱신된다', t => {
+  const {el,choose,sent}=page(t);
+  choose('outcome','매칭 희망');
+  assert.equal(el('call-matching'),null);
+  assert.match(el('record-text').value,/GA 매칭 : 확인 필요/);
+  choose('start','1개월 안');
+  assert.match(el('record-text').value,/참여의사 : 1개월 안/);
+  assert.match(el('record-text').value,/GA 매칭 : 1개월 안/);
+  choose('start','바로');
+  assert.match(el('record-text').value,/GA 매칭 : 바로 가능/);
+  choose('consent','Y');
+  el('submit').click();
+  assert.equal(sent.length,1);
+  assert.equal(sent[0].input.start,'바로');
+  assert.equal(Object.hasOwn(sent[0].input,'matching'),false);
+});

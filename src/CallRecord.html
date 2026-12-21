@@ -4,10 +4,9 @@
  * 상담 입력값을 통화 기록 형식으로 변환한다.
  *
  * @param {Object} data 상담 입력 데이터
- * @param {string} matching GA 매칭 세부 시점
  * @return {string} 완성된 통화 기록
  */
-function buildCallRecord(data, matching) {
+function buildCallRecord(data) {
 
   // 활동 시작 시점
   const start = data.start;
@@ -27,7 +26,7 @@ function buildCallRecord(data, matching) {
 
     [
       'GA 매칭',
-      matching || (start === '바로' ? '바로 가능' : start)
+      start === '바로' ? '바로 가능' : start
     ],
 
     ['통화 가능 시간대', data.phone],
